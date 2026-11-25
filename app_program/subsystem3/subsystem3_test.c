@@ -37,6 +37,7 @@ EXPORT void subsystem3_test(void)
 	TEST_CHECK("S3-U09", s3_st_bc_cooldown(),   "same barcode not read twice inside 300 ms");
 	TEST_CHECK("S3-U13", s3_st_bc_analog(),     "blurred analog barcode (9 mm spot, 6 mm bars, 50 % dark) -> A-Z both ways, no wrong letter");
 	TEST_CHECK("S3-U14", s3_st_junction_left(), "junction from the left sensor: cross line once (+ mm past), not a barcode / the line / off the line / on a bend");
+	TEST_CHECK("S3-U15", s3_st_junction_pair(), "junction: pair crosses a bar, then the left sensor (T-junction / pair loses the line)");
 
 #if S3_LIVE_TESTS
 	{

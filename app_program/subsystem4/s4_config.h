@@ -44,8 +44,11 @@
 
 /* ---- Safety (statechart 6.4, A8: MEASURE the thresholds) ----------------- */
 #define S4_IMPACT_G          2.5f  /* |a| above this = impact (one sample)     */
-#define S4_TILT_DEG         30.0f  /* tilt from vertical above this ...        */
-#define S4_TILT_SAMPLES       3    /* ... for 3 x 20 ms = tilt fault           */
+#define S4_TILT_DEG         40.0f  /* tilt from vertical above this ...        */
+#define S4_TILT_SAMPLES       5    /* ... for 5 x 20 ms = tilt fault           */
+/* 2026-11-25: was 30 deg / 60 ms. One wheel on a 50 mm one-side hump tilts the robot
+ * ~29 deg (24 deg sideways + 17 deg pitch): that was a tip-over E-stop. 40 deg for
+ * 100 ms still catches a real fall (the robot is on its side at 90 deg).        */
 /* Compass (GY-511) heading, used by Motion to hold a straight line (2026-11-10).
  * Shown on the dashboard as "Compass heading", LEFT turn = heading goes UP.
  * Check: turn the robot LEFT by hand -> the number must go UP. If it goes
@@ -60,6 +63,19 @@
 #define S4_TILT_ALPHA_NOGYRO 0.85f /* no gyro: tilt from smoothed accel (~0.1 s), so shaking is not a tip-over */
 #endif
 #define S4_CLEAR_SAMPLES     50    /* level and calm for 1 s -> release E-stop */
+/* ---- Pick-up detection (FR27, NF21; 2026-11-25) ---------------------------
+ * The chassis' VERTICAL speed is integrated from the accelerometer:
+ *   v += clip(a_z - 1 g) x 9.81 x dt, then v *= LEAK (forgets slowly, so offsets cannot build up).
+ * Picked up = rising faster than S4_LIFT_V_MPS for S4_LIFT_SAMPLES samples in a row.
+ * A 10-23 mm hump at <= 0.25 m/s lifts the chassis at < 0.1 m/s; a short jolt is cut by the clip
+ * and the leak. Only armed while the robot is RUNNING (picking it up in READY to move it is fine). */
+#ifndef S4_LIFT_ENABLE
+#define S4_LIFT_ENABLE       1
+#endif
+#define S4_LIFT_CLIP_G     0.6f    /* vertical acceleration used at most +-0.6 g     */
+#define S4_LIFT_LEAK       0.85f   /* per 20 ms sample                                */
+#define S4_LIFT_V_MPS      0.25f   /* rising faster than this ...                     */
+#define S4_LIFT_SAMPLES       3    /* ... for 3 samples (60 ms) = picked up            */
 #define S4_LOST_READS         3    /* failed reads in a row -> IMU LOST        */
 #define S4_RETRY_MS         500    /* retry period while LOST                  */
 
@@ -96,6 +112,29 @@
 #if (S4_PROBE_BINS < 4) || (S4_PROBE_BINS > 120)
 #error "S4_WHEELBASE_MM must be between 20 and 600 mm"
 #endif
+
+/* ---- One-side hump (2026-11-25): only ONE wheel goes over it -------------
+ * The robot then leans sideways about the line from the other wheel to the
+ * caster: height under the lifted wheel = track x (sideways slope), measured
+ * from the accelerometer (a_side / a_z). Same start/end heights as above.     */
+#ifndef S4_SIDE_TRACK_MM
+#define S4_SIDE_TRACK_MM    110    /* wheel to wheel, = TRACK_WIDTH_MM (S2)    */
+#endif
+#ifndef S4_ROLL_SIGN
+#define S4_ROLL_SIGN        (-1)   /* CHECK: lift the robot's LEFT side by hand: the dashboard must say
+                                      "left" (hump trace / roll > 0). If it says right, flip it.
+                                      2026-11-25 hump log: right-wheel humps showed as "left" -> -1 */
+#endif
+#define S4_SIDE_ALPHA       0.8f   /* smoothing of the sideways slope (~0.1 s) */
+#define S4_SIDE_RAMP_MM     300    /* leaning for this far = sloped floor, not a hump */
+/* 2026-11-25 hump log (10 mm ramp under the right wheel, reported 15-16 mm): the robot already
+ * leaned 2-4 mm on the flat (floor / IMU not exactly level) and the peak caught +-2 mm noise.
+ * Now: heights are measured from the robot's own lean on the flat just before (follows slowly
+ * while level), and the peak is the average of the last S4_SIDE_PEAK_N samples.            */
+#define S4_SIDE_BASE_K      0.02f  /* baseline follows the flat-ground lean, ~1 s           */
+#define S4_SIDE_PEAK_N       16    /* peak = mean of 16 samples (320 ms, ~20 mm at 60 mm/s). 2nd log:
+                                      single bumps of +5..10 mm while on the 10 mm ramp     */
+#define S4_MIN_DS_MM        0.2f   /* "moving" for a hump start: >= 10 mm/s (lifting the robot by hand is no hump) */
 
 /* ---- Motion class (FR18, FR19) ------------------------------------------- */
 #define S4_TURN_DPS         30.0f  /* |yaw rate| above this = TURNING          */

@@ -1,0 +1,14 @@
+# 2026-11-25 13:16 PC host test, make -C testing/subsystem1/host_tests (gcc 11), Temp_Test copy
+[HOST] S1-U01 PASS  telemetry JSON: flat, design fields, longest case < 960 B
+[HOST] S1-U02 PASS  command parser: good / unknown / missing seq / too long
+[HOST] S1-U03 PASS  state rules: start READY, resume+cancel PAUSED, reset FAULT+still, stop any
+[HOST] S1-U04 PASS  events once each, watchdog reset first, cmd result
+[HOST] S1-U05 PASS  too-small buffer gives 0, never half a JSON
+example telemetry (712 bytes): {"t":0,"state":"RUNNING","ir_cal":false,"nav":"LINE","motion":"INIT","m_cause":0,"spd_l":0,"spd_r":0,"enc_l":0,"enc_r":0,"ee_l":0,"ee_r":0,"dist":0,"line":0,"ir":[0,0,0],"ircal":[],"bar":"","bar_p":"","bar_act":"none","map":"----","bc_edges":0,"bc_ok":0,"bc_pt":0,"bc_err":0,"bc_why":0,"bc_n":0,"junc_s":0,"junc":0,"j_act":"none","j_ch":"","lost":false,"lost_ms":0,"cruise":0,"hump_mm":0,"hump_max_mm":0,"pitch":0,"es":0,"es_cg":0,"es_tilt":0,"a_pk":0,"hdg":0,"mclass":"stationary","yaw":0,"on_hump":false,"degraded":false,"obs_cm":0,"obs_w_cm":0,"clr_l_cm":0,"clr_r_cm":0,"act":"continue","us_rise":0,"us_fall":0,"us_edges":0,"us_pin":0,"us_w":0,"us_st":0,"us_mm":0,"s5":0,"servo":0,"servo_man":false,"fault":0}
+status: INIT: waiting for [IR calibration - slide the robot left/right over black AND white]
+status: READY: centre the robot on the line, then press START (GP20) or send {"cmd":"start","seq":N}
+status: RUNNING: following the line, wheels L 198 R 203 mm/s, line 5
+status: FAULT: a wheel stalled: motor powered but encoder not moving (power bank on? wheel blocked?). Press START (GP20) once to reset, then START again to run
+status: FAULT: not ready after 20 s (motor self-test or IMU did not finish). Press START (GP20) once to reset, then START again to run
+status: FAULT: line lost for more than 3 s. Press START (GP20) once to reset, then START again to run
+0 failed

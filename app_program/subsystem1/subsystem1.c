@@ -145,7 +145,7 @@ void s1_snapshot_take(s1_snapshot_t *s)
 	s->faults   = ((flg_fault > 0) && (tk_ref_flg(flg_fault, &rf) == E_OK)) ? (uint32_t)rf.flgptn : 0u;
 	s->vc_drops = vc_dropped_events();
 	s->vc_cause = vc_fault_cause();
-	s->ir_cal   = s3_line_ready() ? 1u : 0u;
+	s->ir_cal   = (s3_line_ready() && s3_cal_get(s->ircal)) ? 1u : 0u;
 	{
 		uint32_t r, f, e, lv;
 		s5_echo_diag(&r, &f, &e, &lv);
@@ -197,6 +197,23 @@ uint16_t s1_cmd_submit(const char *p, uint16_t len, char *reply, uint16_t size)
 		(void)s1_cmd_int(p, len, "back", &back);
 		if (s5_bcscan_request((int)d, (int)v, (int)back) != 0) { r = S1_REJ_STATE; }
 		else if (s_bcraw == 0u) { s_bcraw = 1u; }	/* stream the sensor while it scans */
+	}
+	if ((r == S1_OK) && (cmd == S1_CMD_IRCAL)) {
+		uint16_t v[6]; bool sweep;
+		if (!s1_cmd_ircal(p, len, v, &sweep)) { r = S1_REJ_BAD_JSON; }
+		else if (sweep) { s3_cal_redo(); }
+		else if (s3_cal_set(v) != 0) { r = S1_REJ_BAD_JSON; }	/* each sensor: max <= 4095, max - min >= 500 */
+	}
+	if ((r == S1_OK) && (cmd == S1_CMD_OBYPASS)) {
+		int32_t ln = 0;
+		(void)s1_cmd_int(p, len, "line", &ln);
+		if (s5_obypass_request((int)ln) != 0) { r = S1_REJ_STATE; }
+	}
+	if ((r == S1_OK) && (cmd == S1_CMD_OSCAN)) {
+		if ((s5_bcscan_active() != 0) || (s5_oscan_request() != 0)) { r = S1_REJ_STATE; }	/* busy */
+	}
+	if ((r == S1_OK) && (cmd == S1_CMD_HTRACE)) {
+		s4_htrace_request();			/* the trace follows on se14/robot/hscan */
 	}
 	if ((r == S1_OK) && (cmd == S1_CMD_BCRAW)) {
 		int32_t v = 1;
@@ -268,6 +285,58 @@ uint16_t s1_bcraw_get(uint32_t *from, uint8_t *out, uint16_t max)
 	INT n = s3_bcraw_get(&f, (UB *)out, (INT)max);
 	*from = (uint32_t)f;
 	return (uint16_t)n;
+}
+
+uint32_t s1_oscan_ver(void) { return (uint32_t)s5_olog_ver(); }
+uint16_t s1_oscan_json(uint32_t t_ms, char *buf, uint16_t size)
+{
+	static s5_olog_t o;
+	UW ver = s5_olog_ver();
+	if (!s5_olog_copy(&o)) { return 0u; }
+	return s1_json_oscan(buf, size, t_ms, (uint32_t)ver, o.id, o.attempt, o.a, o.d, o.n,
+			     (o.p.closest_mm == 0xFFFFu) ? 0 : (int)o.p.closest_mm, o.p.closest_angle, o.p.width_mm,
+			     o.p.xl_mm, o.p.xr_mm, o.p.clr_l_mm, o.p.clr_r_mm, (int)o.p.action,
+			     o.side, o.lat_mm, o.fwd_mm, o.result, o.guard_deg, o.g, o.ng);
+}
+uint32_t s1_htrace_id(void) { return (uint32_t)s4_htrace_id(); }
+uint16_t s1_htrace_head_json(uint32_t id, uint32_t t_ms, char *buf, uint16_t size)
+{
+	UINT kind, peak, max, humps;
+	INT sd;
+	INT n = s4_htrace_head((UW)id, &kind, &peak, &max, &humps, &sd);
+	if (n <= 0) { return 0u; }
+	return s1_json_htrace_head(buf, size, t_ms, id, (int)kind, (int)peak, (int)max, (int)humps, (int)n,
+				   (int)S4_WHEELBASE_MM, (int)S4_SIDE_TRACK_MM, (int)sd);
+}
+uint16_t s1_htrace_chunk_json(uint32_t id, uint16_t off, char *buf, uint16_t size, uint16_t *n_out)
+{
+	static UB s[25 * S4_HTRACE_BYTES];	/* 25 x 9 bytes = 450 hex digits (2026-11-25: 50 per message never
+						   arrived next to the barcode stream; same size as the scan log now) */
+	INT n = s4_htrace_samples((UW)id, (INT)off, s, 25);
+	*n_out = 0u;
+	if (n < 0) { return 0u; }			/* replaced by a newer trace */
+	*n_out = (uint16_t)n;
+	if (n == 0) { return 1u; }			/* all sent */
+	return s1_json_scan_chunk(buf, size, id, off, (const uint8_t *)s, (uint16_t)(n * (INT)S4_HTRACE_BYTES));
+}
+uint32_t s1_scan_id(void) { return (uint32_t)s3_scan_id(); }
+uint16_t s1_scan_head_json(uint32_t id, uint32_t t_ms, char *buf, uint16_t size)
+{
+	static UH w[S3_BC_MAX_ELEM];
+	INT ok, ch, why, part, ns, n;
+	n = s3_scan_head((UW)id, &ok, &ch, &why, &part, w, S3_BC_MAX_ELEM, &ns);
+	if (n < 0) { return 0u; }
+	return s1_json_scan_head(buf, size, t_ms, id, (int)ok, (int)ch, (int)why, (int)part, (const uint16_t *)w, (uint16_t)n, (uint16_t)ns);
+}
+uint16_t s1_scan_chunk_json(uint32_t id, uint16_t off, char *buf, uint16_t size, uint16_t *n_out)
+{
+	static UB s[256];
+	INT n = s3_scan_samples((UW)id, (INT)off, s, (INT)sizeof(s));
+	*n_out = 0u;
+	if (n < 0) { return 0u; }
+	*n_out = (uint16_t)n;
+	if (n == 0) { return 1u; }					/* all sent (non-zero: still valid) */
+	return s1_json_scan_chunk(buf, size, id, off, (const uint8_t *)s, (uint16_t)n);
 }
 
 /* for subsystem1_test.c */

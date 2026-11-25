@@ -76,7 +76,28 @@
 #define S3_BC_ADC_SWING_MIN  20   /* never smaller (noise)                                          */
 #define S3_BC_ADC_SWING_PCT   8   /* % of the barcode's contrast (darkest bar - whitest gap)         */
 #define S3_BC_ADC_NOISE_K    16   /* and at least 16/4 = 4 x the sample-to-sample noise               */
-#define S3_BC_ADC_MIN_BLACK 150   /* the FIRST bar of a barcode must reach this (floor noise is not a bar) */
+#define S3_BC_ADC_MIN_BLACK  70   /* the FIRST bar of a barcode must reach this (floor noise is not a bar).
+                                     2026-11-20: 150 -> 100, the first (narrow) bar of '*' only reached ~23 %
+                                     and was missed (white noise is 0-5 %). 2nd scan log: 100 -> 70, a first
+                                     bar peaking at 18 % averaged to 9 % over 3 samples and was missed */
+#ifndef S3_BC_FAST_US
+#define S3_BC_FAST_US      1000   /* 2026-11-25: read the barcode sensor every 1 ms in a timer interrupt
+                                     (the Line Follow loop really runs every ~20 ms: 10 ms kernel tick).
+                                     0 = old path, one sample per Line Follow loop.                    */
+#endif
+#define S3_BC_FAST_MEAN       8   /* 2026-11-25 scan log: with 1 ms samples, wide bars were cut in two (bar
+                                     flag dropped while the sensor was still on the bar: single noisy or
+                                     spiky readings). Each 1 ms sample now goes through a median of 5
+                                     (removes 1-2 sample spikes), then the mean of the last N (1, 2, 4, 8 or
+                                     16; noise). Simulated with spikes + noise: 0/52 -> 47-52/52.       */
+#define S3_BC_FAST_FALL_PCT  40   /* 2026-11-25 small-barcode log (6/10): with the filter the sample noise is tiny,
+                                     so the swing fell to 2-4 % and a wide bar wobbling 56 % -> 50 % dark was cut
+                                     into bar + gap + bar ("character not in Code 39"). A bar now only ends when
+                                     the signal has fallen 40 % of the way back to the gap before it; real gaps
+                                     go (nearly) white, thin bars are unaffected.                          */
+#define S3_BC_FAST_ACTIVE  2400   /* fast path, in samples: 2.4 s after the last bar/gap = same barcode  */
+#define S3_BC_FAST_SETTLE   150   /* ... 150 ms of steady white = quiet zone: place the last edge        */
+#define S3_BC_LINE_MM        30   /* left black (centre white) this long = the track line, not a bar: drop the read */
 #define S3_BC_ADC_ACTIVE    240   /* 1.2 s after the last bar/gap still counts as the same barcode     */
 #define S3_BC_ADC_SETTLE     20   /* 100 ms of steady white = quiet zone: place the last edge           */
 #ifndef S3_SIDE_SEEN
@@ -111,11 +132,35 @@
 #endif
 #define S3_JX_BLACK         650   /* left sensor: dark mark starts (0..1000)                        */
 #define S3_JX_WHITE         350   /* ... and ends                                                    */
-#define S3_JX_MIN_MM          8   /* cross line under the left sensor: at least this long            */
+#define S3_JX_MIN_MM          6   /* cross line under the left sensor: at least this long (2026-11-19: 8 -> 6) */
+#define S3_JX_PAIR_RECENT    60   /* the pair counts as "on the line" if it saw it in the last 60 x 5 ms = 300 ms
+                                     (recorded run 19 Nov: the pair had just lost the line after the crossing) */
+#ifndef S3_LEFT_IGNORE_ON_C
+#define S3_LEFT_IGNORE_ON_C   1   /* centre on the line: the left (barcode) sensor never steers */
+#endif
+#define S3_SCAN_MAX        2048   /* scan capture: samples kept per read (10 s)                      */
+#define S3_SCAN_PRE          80   /* ... starting this many samples (0.4 s) before the read started  */
+#ifndef S3_BC_SLOW_HOLD
+#define S3_BC_SLOW_HOLD     160   /* "barcode active" for the speed limit: 160 x 5 ms = 0.8 s after its last bar/gap edge */
+#endif
+#ifndef S3_HOLD_ON_CROSS
+#define S3_HOLD_ON_CROSS      1   /* centre AND right black = a cross line: hold the steering, do not swerve right */
+#endif
 #define S3_JX_MAX_MM         45   /* ... at most (longer = the track line itself)                    */
 #define S3_JX_QUIET_BEFORE_MM 25  /* white before it (barcode gaps are shorter)                      */
 #define S3_JX_QUIET_AFTER_MM  35  /* white after it, then the junction is reported                    */
 #define S3_JX_COUNTS_PER_10MM 121 /* encoder counts per 10 mm (12.08 / mm)                           */
+#ifndef S3_JP_ENABLE
+#define S3_JP_ENABLE          1   /* 2026-11-19 (2nd recorded run): junction = the PAIR crosses a bar (centre AND
+                                     right black) and the LEFT sensor then meets black within S3_JP_WINDOW_MM.
+                                     Works when the pair loses the line after the bar (T-junction / gap), where
+                                     the lone-mark rule above fails because the robot starts searching */
+#endif
+#define S3_JP_BAR_SAMPLES     2   /* centre and right both black this many samples (10 ms) = a bar       */
+#define S3_JP_MIN_MM          5   /* ... and at least this far (the left sensor is ~30 mm behind the pair;
+                                     standing still / lifted = no junction)                             */
+#define S3_JP_WINDOW_MM      70   /* left sensor must meet black within this distance after the bar
+                                     (it sits ~30 mm behind the pair; tape width + slack)               */
 #define S3_BC_BUSY_ELEM       3   /* reader counts as busy (line task) after bar, gap, bar */
 #define S3_BC_PARTIAL_ELEMENTS 20 /* '*' + gap + letter + gap                    */
 #ifndef S3_BC_FIT
@@ -142,6 +187,9 @@
                                      "started but never finished", bars 160-255+ ms). Falls back to time
                                      if the wheels hardly turned (paper slid under a still robot).       */
 #endif
+#define S3_BC_MIN_MOVE_ENC  360   /* 2026-11-20: a FAILED read whose bars/gaps cover less than this
+                                     (~30 mm of wheel travel) is the robot being lifted / handled, not a
+                                     barcode pass: dropped silently (scan log showed one before START) */
 #define S3_BC_MIN_ENC_SPAN  120   /* encoder counts (~10 mm) the whole read must cover to use distance */
 #define S3_ABORT_ENC_US 4000000   /* distance mode: give up only after 4 s without an edge          */
 #ifndef S3_COOLDOWN_US

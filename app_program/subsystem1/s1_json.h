@@ -52,6 +52,7 @@ typedef struct {
 	uint8_t  wdt_reset;
 	uint8_t  vc_cause;                               /* VC FAULT cause (vc_fault_cause)  */
 	uint8_t  ir_cal;                                 /* 1 = IR sensors calibrated (S3)   */
+	uint16_t ircal[6];                               /* raw Lmin Lmax Cmin Cmax Rmin Rmax (valid if ir_cal) */
 	int32_t  us_rise, us_fall;                       /* ultrasonic echo edges, us after trigger, -1 none */
 	uint32_t us_edges;
 	uint8_t  us_level;
@@ -83,7 +84,11 @@ typedef enum { S1_CMD_NONE = 0, S1_CMD_START, S1_CMD_STOP, S1_CMD_RESUME, S1_CMD
                                U-turn, Left, Right (2026-11-11 demo: sent from the PC, not hard-coded) */,
                S1_CMD_SPEED /* {"cmd":"speed","v":40..250,"seq":N}: line-following speed, mm/s */,
                S1_CMD_BCSCAN /* {"cmd":"bcscan","d":mm,"v":mm/s,"back":0/1,"seq":N}: barcode test drive */,
-               S1_CMD_BCRAW  /* {"cmd":"bcraw","v":0/1,"seq":N}: stream the barcode sensor (se14/robot/bcraw) */ } s1_cmd_t;
+               S1_CMD_BCRAW  /* {"cmd":"bcraw","v":0/1,"seq":N}: stream the barcode sensor (se14/robot/bcraw) */,
+               S1_CMD_OSCAN  /* {"cmd":"oscan","seq":N}: one obstacle scan, robot stays still (2026-11-22) */,
+               S1_CMD_OBYPASS /* {"cmd":"obypass","line":0/1,"seq":N}: scan + go round the obstacle from READY */,
+               S1_CMD_IRCAL  /* {"cmd":"ircal","c":"<18 hex>"|"sweep","seq":N}: saved IR calibration / sweep again */,
+               S1_CMD_HTRACE /* {"cmd":"htrace","seq":N}: hump trace of the last 8 s (2026-11-25) */ } s1_cmd_t;
 typedef enum {
 	S1_OK = 0,
 	S1_REJ_TOO_LONG,        /* payload > 64 bytes            */
@@ -112,6 +117,9 @@ s1_rej_t    s1_cmd_parse(const char *p, uint16_t len, s1_cmd_t *cmd, uint32_t *s
 bool        s1_cmd_int(const char *p, uint16_t len, const char *key, int32_t *v);
 /* the barcode map "m": exactly 4 different characters A-Z / 0-9 (or '-' = unused). Upper-cases. */
 bool        s1_cmd_map(const char *p, uint16_t len, char m[4]);
+/* {"cmd":"ircal","c":"sweep"} -> *sweep = true; {"cmd":"ircal","c":"<18 hex>"} = 6 x 3 hex digits
+   Lmin Lmax Cmin Cmax Rmin Rmax (raw 0..4095). false = malformed. */
+bool        s1_cmd_ircal(const char *p, uint16_t len, uint16_t v[6], bool *sweep);
 const char *s1_act_name(uint8_t a);   /* S5_JA_*: "none" "forward" "uturn" "left" "right" */
 /* State rules: start in READY; resume and cancel in PAUSED; reset only in FAULT
  * with the robot still; stop at any time (forwarded only while RUNNING).
@@ -122,6 +130,21 @@ const char *s1_cmd_name(s1_cmd_t c);
    0..100 = dark %, +128 = the reader counts it as a bar */
 uint16_t    s1_json_bcraw(char *buf, uint16_t size, uint32_t t_ms, uint32_t first, const uint8_t *s, uint16_t n);
 /* recorded run: "s" left, "c" centre, "r" right (0..100, +128 flags, see task_line_follow.c) */
+/* 2026-11-20 scan log (se14/robot/bcscan): one header per finished barcode read, then its
+   barcode-sensor samples in hex chunks (2 hex digits per 5 ms sample: 0..100 dark %, +0x80 = bar) */
+uint16_t    s1_json_scan_head(char *buf, uint16_t size, uint32_t t_ms, uint32_t id, int ok, int ch, int why, int part,
+                              const uint16_t *w, uint16_t nw, uint16_t ns);
+/* 2026-11-22 obstacle scan log (se14/robot/oscan): one message per scan, re-sent as the bypass plan,
+   guard pings and result are added (fields: see s1_json.c). NULL-safe plain types. */
+uint16_t    s1_json_oscan(char *buf, uint16_t size, uint32_t t_ms, uint32_t ver, uint32_t id, int attempt,
+                          const int16_t *a, const uint16_t *d, uint16_t n,
+                          int closest, int cang, int width, int xl, int xr, int cl, int cr, int act,
+                          int side, int lat, int fwd, int result, int gdeg, const uint16_t *g, uint16_t ng);
+/* 2026-11-25 hump trace (se14/robot/hscan): header, then the samples as hex chunks
+   (s1_json_scan_chunk, 9 bytes per 20 ms sample: see subsystem4/task_imu_terrain.c) */
+uint16_t    s1_json_htrace_head(char *buf, uint16_t size, uint32_t t_ms, uint32_t id, int kind, int peak,
+                                int max, int humps, int n, int wb, int tw, int side);
+uint16_t    s1_json_scan_chunk(char *buf, uint16_t size, uint32_t id, uint16_t off, const uint8_t *s, uint16_t n);
 uint16_t    s1_json_bcraw3(char *buf, uint16_t size, uint32_t t_ms, uint32_t first, const uint8_t *s, const uint8_t *c, const uint8_t *r, uint16_t n);
 const char *s1_rej_name(s1_rej_t r);
 const char *s1_vc_state_name(uint8_t st);

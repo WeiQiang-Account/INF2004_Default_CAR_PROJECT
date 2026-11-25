@@ -20,4 +20,11 @@ UW	ir_edge_dropped(void);			/* edges lost because the buffer was full    */
 UW	ir_adc_errors(void);			/* ADC conversions that timed out            */
 UW	ir_time_us(void);			/* same microsecond clock as the edge stamps */
 
+/* fast barcode-sensor sampling (S3_BC_FAST_US): timer interrupt -> Line Follow task */
+typedef struct { uint16_t v; uint32_t t_us; int32_t enc; } s3_fast_smp_t;	/* v = raw ADC, after S3_SWAP_LR */
+BOOL	ir_fast_start(void);			/* Line Follow task, once. FALSE = not running (old 20 ms path) */
+BOOL	ir_fast_on(void);
+BOOL	ir_fast_pop(s3_fast_smp_t *s);		/* TRUE = one sample returned (oldest first) */
+UW	ir_fast_lost(void);			/* samples dropped because the task fell behind */
+
 #endif /* DRV_IR_H */

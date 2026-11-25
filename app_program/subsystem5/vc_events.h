@@ -58,6 +58,7 @@ int      s5_servo_is_manual(void);
 uint8_t  vc_status_byte(void);   /* state[2:0] | nav[4:3] | on_hump[5] | degraded[6] */
 uint8_t  s5_status_byte(void);   /* state[7:5] | stage[4:3] | action[2:0]            */
 uint16_t s5_last_distance_mm(void);
+uint32_t s5_guard_reading(uint16_t *d);   /* newest side-guard ping (mm, S5_DIST_NO_ECHO = none); returns a counter */
 
 /* Barcode -> movement at the next cross-junction (2026-11-11 demo rules).
    The mapping is NOT hard-coded: S1 sets it from MQTT {"cmd":"map","m":"FULR",...}:
@@ -74,6 +75,7 @@ uint16_t s5_line_lost_ms(void);                 /* VC line-lost timer now, 0 = l
 /* Barcode test (dashboard): drive straight d mm at v mm/s over the barcode and, if back,
    return. Only from READY / COMPLETE. No line following, no junction moves. */
 int      s5_bcscan_request(int d_mm, int v_mm_s, int back);   /* 0 = accepted, -1 = not now */
+int      s5_obypass_request(int line);                       /* dashboard test bypass; 0 = accepted, -1 = not now */
 int      s5_bcscan_active(void);
 void     s5_set_cruise(int mm_s);               /* line-following speed (MQTT "speed"), clamped */
 uint16_t s5_cruise(void);

@@ -48,6 +48,7 @@ void s4_cal_apply(const s4_cal_t *c, s4_sample_t *s);   /* in place             
 #define S4_SAFE_OK      0u
 #define S4_SAFE_IMPACT  (1u << 0)
 #define S4_SAFE_TILT    (1u << 1)
+#define S4_SAFE_LIFT    (1u << 2)   /* picked up (FR27): s4_lift_step */
 typedef struct {
 	uint8_t tilt_count;
 	uint8_t calm_count;
@@ -63,6 +64,13 @@ float    s4_tilt_deg(const s4_sample_t *s);         /* angle from vertical */
 /* Returns S4_SAFE_* bits that START a fault on this sample (0 if none).
  * *released becomes true on the sample where a latched fault may be cleared. */
 uint32_t s4_safety_step(s4_safety_t *s, const s4_sample_t *smp, bool *released);
+
+/* pick-up detection (FR27, NF21): vertical speed from the accelerometer, see s4_config.h */
+typedef struct { float v; uint8_t n; } s4_lift_t;
+void s4_lift_init(s4_lift_t *l);
+/* one sample (offsets removed, z up = +1 g at rest). armed = robot RUNNING.
+ * Returns true on the sample where the pick-up is decided. */
+bool s4_lift_step(s4_lift_t *l, const s4_sample_t *s, float dt_s, bool armed);
 
 /* ---------------------------------------------------------------- pitch */
 float s4_accel_pitch_deg(const s4_sample_t *s);     /* nose up = +       */
@@ -100,6 +108,25 @@ typedef struct {
 } s4_hump_t;
 
 void    s4_hump_init(s4_hump_t *h);
+
+/* one-side hump (2026-11-25): one wheel lifted, height = S4_SIDE_TRACK_MM x sideways slope */
+typedef struct {
+	uint8_t  state;         /* 0 flat, 1 on the hump                  */
+	uint8_t  count;
+	bool     init, armed;
+	float    slope;         /* smoothed a_side / a_z, left side up = + */
+	float    base;          /* the lean on flat ground (floor / IMU mounting) */
+	float    avg[S4_SIDE_PEAK_N];
+	uint8_t  ai;
+	float    h_mm;          /* height under the lifted wheel now      */
+	float    peak_mm;
+	int8_t   side, peak_side;   /* +1 left wheel up, -1 right          */
+	float    run_mm;        /* distance while on the hump             */
+} s4_side_t;
+float   s4_side_slope(const s4_sample_t *s);    /* a_side / a_z, left side up = + */
+void    s4_side_init(s4_side_t *h);
+/* same events as the hump: START / DONE (peak in h->peak_mm, side in h->peak_side) / RAMP */
+uint8_t s4_side_step(s4_side_t *h, const s4_sample_t *s, float ds_mm);
 /* pitch in deg, ds = distance moved this step in mm (mean of both wheels). */
 uint8_t s4_hump_step(s4_hump_t *h, float pitch_deg, float ds_mm, uint32_t dt_ms);
 

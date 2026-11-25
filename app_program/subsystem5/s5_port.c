@@ -8,6 +8,14 @@
 #include "../subsystem2/subsystem2.h"
 #include "s5_port.h"
 
+#include "../subsystem2/drv_encoder.h"		/* encoder_read() */
+#include "../subsystem2/motion_config.h"	/* MM_PER_COUNT */
+int s5_odometer_mm(void)                       /* mean wheel distance since power-on, mm (forward +) */
+{
+    int32_t l, r;
+    encoder_read(&l, &r);
+    return (int)((float)(l + r) * 0.5f * MM_PER_COUNT);
+}
 void s5_motion_stop(void)       { (void)motion_stop(); }
 void s5_motion_drive(int v)     { (void)motion_drive(v, FALSE); }
 void s5_motion_reset(void)      { (void)motion_reset(); }
@@ -21,8 +29,8 @@ void s5_motion_move_v(int mm, int v)
 }
 void s5_motion_turn(int deg)
 {
-	if (deg >= 0) (void)motion_turn_left(deg);
-	else          (void)motion_turn_right(-deg);
+	if (deg >= 0) { (void)motion_turn_left(deg); }
+	else { (void)motion_turn_right(-deg); }
 }
 
 void s5_motion_clear_done(void)
@@ -50,13 +58,14 @@ int s5_motion_ready(void)
 
 void s5_fault_set(int on)
 {
-	if (on) (void)tk_set_flg(flg_fault, FAULT_BIT_NO_ECHO);
-	else    (void)tk_clr_flg(flg_fault, ~(UINT)FAULT_BIT_NO_ECHO);
+	if (on) { (void)tk_set_flg(flg_fault, FAULT_BIT_NO_ECHO); }
+	else { (void)tk_clr_flg(flg_fault, ~(UINT)FAULT_BIT_NO_ECHO); }
 }
 
 /* ------------------------------------------------------------------ weak hooks */
 __attribute__((weak)) int s5_hook_line_detected(void) { return 0; }	/* Buddy 3 overrides */
 __attribute__((weak)) int s5_hook_line_lost(void)     { return -1; }	/* Buddy 3 overrides; -1 = use the LINE_LOST event only */
 __attribute__((weak)) int s5_hook_line_ready(void)    { return 1; }	/* Buddy 3 overrides */
+__attribute__((weak)) int s5_hook_barcode_active(void) { return 0; }	/* Buddy 3 overrides: reading a barcode now */
 __attribute__((weak)) int s5_hook_imu_ready(void)     { return 1; }	/* Buddy 4 overrides */
 __attribute__((weak)) int s5_hook_remote_poll(void)   { return 0; }	/* Buddy 1 overrides */

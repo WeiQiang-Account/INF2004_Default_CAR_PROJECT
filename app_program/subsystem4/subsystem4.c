@@ -141,6 +141,8 @@ int s5_hook_imu_ready(void)
 #define S4_WDT_CTRL_ENABLE	(1u << 30)
 #define S4_WDT_CTRL_PAUSE	((1u << 24) | (1u << 25) | (1u << 26))	/* stop while a debugger halts */
 #define S4_WDT_REASON_TIMER	(1u << 0)
+#define S4_WDT_SCRATCH4		(S4_WDT_BASE + 0x1Cu)	/* survives a watchdog reset */
+#define S4_WDT_MAGIC		0x53453134u		/* "SE14": OUR watchdog was armed */
 #define S4_WDT_TICK		(S4_WDT_BASE + 0x2Cu)
 #define S4_WDT_TICK_ENABLE	(1u << 9)
 #define S4_WDT_TICK_CYCLES	12u		/* clk_ref = 12 MHz crystal (cpu_clock.c) -> 1 us */
@@ -155,6 +157,7 @@ void s4_watchdog_start(void)
 {
 #if S4_WATCHDOG_ENABLE
 	out_w(S4_PSM_WDSEL, S4_PSM_WDSEL_ALL);
+	out_w(S4_WDT_SCRATCH4, S4_WDT_MAGIC);
 	out_w(S4_WDT_LOAD, S4_WDT_TICKS);
 	set_w(S4_WDT_CTRL, S4_WDT_CTRL_PAUSE | S4_WDT_CTRL_ENABLE);
 	s4_tick_check();
@@ -208,7 +211,11 @@ EXPORT ER subsystem4_init(void)
 	}
 
 	/* Was the last reset caused by the watchdog? Reported once over telemetry (NFR20). */
-	g_wdt_reset = ((in_w(S4_WDT_REASON) & S4_WDT_REASON_TIMER) != 0u) ? TRUE : FALSE;
+	/* 2026-11-22: the boot ROM also restarts through the watchdog after a UF2 is copied, so every
+	   flash showed "reset by the watchdog (something froze)". Count it only if OUR watchdog was armed. */
+	g_wdt_reset = (((in_w(S4_WDT_REASON) & S4_WDT_REASON_TIMER) != 0u) &&
+		       (in_w(S4_WDT_SCRATCH4) == S4_WDT_MAGIC)) ? TRUE : FALSE;
+	out_w(S4_WDT_SCRATCH4, 0u);
 	if (g_wdt_reset) {
 		S4_PRINT("[S4] WATCHDOG_RESET: the last run stopped completing its 20 ms cycles\n");
 	}

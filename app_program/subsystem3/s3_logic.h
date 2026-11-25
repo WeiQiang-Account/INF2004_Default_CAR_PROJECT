@@ -93,6 +93,20 @@ void s3_jx_init(s3_jx_t *j);
    past the middle of the cross line the left sensor already is. */
 bool s3_jx_step(s3_jx_t *j, int16_t left, bool pair_on_line, bool straight, int32_t enc, int16_t *mm_past);
 
+/* junction from "pair bar, then left": the centre and right sensors are black together (a bar
+   across the track) while the robot is going straight, then the left sensor meets black within
+   S3_JP_WINDOW_MM. true = junction at the left sensor's first black sample (it is at the near
+   edge of the bar). busy = barcode reader busy (no junctions). */
+typedef struct {
+    uint8_t n;                  /* samples in a row with centre AND right black */
+    bool    armed;
+    int32_t bar_enc;            /* encoder at the last bar sample */
+    int32_t bar_start;          /* encoder when the bar was first seen */
+    int16_t prev_left;          /* left sensor, previous sample */
+} s3_jp_t;
+void s3_jp_init(s3_jp_t *p);
+bool s3_jp_step(s3_jp_t *p, int16_t left, int16_t centre, int16_t right, bool straight, bool busy, int32_t enc);
+
 /* ============================ Barcode state machine ======================== */
 typedef enum { S3_BC_WAITING = 0, S3_BC_READING, S3_BC_COOLDOWN } s3_bc_state_t;
 
@@ -169,9 +183,12 @@ typedef struct {
     int16_t active;             /* samples after the last edge that still count as the same run */
     int16_t settle;             /* samples the low must hold before the last falling edge is placed */
     int16_t noise_k;            /* swing is at least noise_k/4 x the measured sample-to-sample noise */
+    int16_t fall_pct;           /* 2026-11-25: a bar only ends once the signal has dropped this % of the way
+                                   from the bar's peak back to the gap before it (0 = off). Stops slow
+                                   wobble on a wide bar being taken as a gap. */
 } s3_bcadc_cfg_t;
 
-#define S3_BCADC_HIST 256       /* samples kept (power of 2): 256 x 5 ms = 1.28 s */
+#define S3_BCADC_HIST 1024      /* samples kept (power of 2): 1024 x 1 ms (fast sampling) = 1 s */
 typedef struct { int16_t v; uint32_t t_us; int32_t enc; } s3_bcadc_smp_t;
 
 typedef struct {

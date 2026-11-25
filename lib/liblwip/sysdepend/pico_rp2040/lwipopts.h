@@ -39,7 +39,7 @@
 
 #define MEM_LIBC_MALLOC             0
 #define MEM_ALIGNMENT               4
-#define MEM_SIZE                    (16 * 1024)
+#define MEM_SIZE                    (20 * 1024)   /* 2026-11-20: 16 -> 20 KB, the MQTT client (bigger output ring) lives in this heap */
 
 #define MEMP_NUM_TCP_SEG            32
 #define MEMP_NUM_ARP_QUEUE          10
@@ -96,7 +96,7 @@
  * may be queued next to it, so mqtt.c's 256-byte default output buffer is too
  * small (mqtt_publish() would return ERR_MEM every time). QoS 1 events and
  * the subscription each hold a request slot until acknowledged. */
-#define MQTT_OUTPUT_RINGBUF_SIZE    2560   /* telemetry up to ~870 B (2026-11-11: barcode/junction fields) */
+#define MQTT_OUTPUT_RINGBUF_SIZE    4096   /* telemetry up to ~870 B (2026-11-11: barcode/junction fields); 2026-11-20: 2560 -> 4096, recorded runs lost samples and the scan log sends 2 x 540 B chunks per tick */
 #define MQTT_REQ_MAX_IN_FLIGHT      8
 
 #endif /* LWIP_LWIPOPTS_H */

@@ -78,6 +78,20 @@ bool s1_st_parse(void)
 		ok = ok && s1_cmd_int(sa, LEN(sa), "deg", &d) && (d == -1);
 		ok = ok && !s1_cmd_int(a, LEN(a), "deg", &d);
 	}
+	{	/* 2026-11-22: every command name is found (the list had outgrown a hard-coded 10) */
+		const char *os = "{\"cmd\":\"oscan\",\"seq\":9}";
+		const char *br = "{\"cmd\":\"bcraw\",\"v\":1,\"seq\":10}";
+		ok = ok && (s1_cmd_parse(os, LEN(os), &c, &q) == S1_OK) && (c == S1_CMD_OSCAN) && (q == 9u);
+		ok = ok && (s1_cmd_parse(br, LEN(br), &c, &q) == S1_OK) && (c == S1_CMD_BCRAW);
+		{ const char *ic = "{\"cmd\":\"ircal\",\"c\":\"0c1d190b7cfc0b0d48\",\"seq\":99999999}";
+		  const char *is = "{\"cmd\":\"ircal\",\"c\":\"sweep\",\"seq\":12}";
+		  uint16_t v[6]; bool sw;
+		  ok = ok && (s1_cmd_parse(ic, LEN(ic), &c, &q) == S1_OK) && (c == S1_CMD_IRCAL) && (LEN(ic) <= S1_CMD_MAX_LEN);
+		  ok = ok && s1_cmd_ircal(ic, LEN(ic), v, &sw) && !sw && (v[0] == 0x0c1u) && (v[1] == 0xd19u) && (v[5] == 0xd48u);
+		  ok = ok && s1_cmd_ircal(is, LEN(is), v, &sw) && sw; }
+		{ const char *ob = "{\"cmd\":\"obypass\",\"line\":0,\"seq\":11}";
+		  ok = ok && (s1_cmd_parse(ob, LEN(ob), &c, &q) == S1_OK) && (c == S1_CMD_OBYPASS); }
+	}
 	{	/* 2026-11-11 barcode map: {"cmd":"map","m":"FULR","seq":N} */
 		const char *mp = "{\"cmd\":\"map\",\"m\":\"qwab\",\"seq\":9}";
 		const char *md = "{\"cmd\":\"map\",\"m\":\"AABC\",\"seq\":9}";

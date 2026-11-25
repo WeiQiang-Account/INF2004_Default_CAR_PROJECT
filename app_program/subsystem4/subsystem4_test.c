@@ -28,6 +28,8 @@ EXPORT void subsystem4_test(void)
 	TEST_CHECK("S4-U05", s4_st_hump(),        "humps of 20 / 10 / 23 mm (any shape) to +-1 mm (FR17, NFR15)");
 	TEST_CHECK("S4-U06", s4_st_hump_reject(), "40 ms spike ignored, long climb = ramp");
 	TEST_CHECK("S4-U07", s4_st_class(),       "motion classes held 60 ms (FR18)");
+	TEST_CHECK("S4-U12", s4_st_lift(),        "picked up: lift found within 100 ms, not on a hump / jolts / when not running (FR27, NF21)");
+	TEST_CHECK("S4-U11", s4_st_side(),        "one-side hump (one wheel) 50 / 20 mm to +-3 mm, side, ramp");
 
 	/* ---- live ---- */
 	TEST_CHECK("S4-U08", flg_imu_new > 0, "sample event flag created");

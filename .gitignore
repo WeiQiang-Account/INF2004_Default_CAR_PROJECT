@@ -28,3 +28,9 @@ config/wifi_secrets.h
 # Local-only files (SE14, Buddy 2): backups and laptop MQTT broker settings
 _backup/
 mosquitto_se14.conf
+
+# PC host-test binaries (built by make in testing/*/host_tests)
+testing/*/host_tests/host_test
+testing/*/host_tests/test_s1
+testing/*/host_tests/test_s4
+testing/*/host_tests/test_motion

@@ -1,0 +1,112 @@
+# 2026-11-25 test build: make clean; make NET=lwip MQTT=1 TEST=1 -j8 (Temp_Test copy), USB only, COM5.
+# Console copied from the serial terminal by the tester (full run, unedited below this line).
+---- Opened the serial port COM5 ----
+
+
+microT-Kernel Version 3.00
+
+
+=== micro T-Kernel on Raspberry Pi Pico W (spec 0x6300, product 0x0003) ===
+dual-core (SMP) build, usermain on core 0
+[S4] us tick: was 0x3e0c, set to 12 cycles of 12 MHz (1 us)
+[S1] telemetry on se14/robot/telemetry, commands on se14/robot/cmd
+all subsystems started
+
+[TEST] === test run start ===
+[S3] fast barcode sampling ON: every 1000 us
+[S3] calibrating 10 s: sweep ALL THREE IR sensors over BLACK and WHITE now
+[VC] INITIALISING
+[TEST] S1-U01 PASS  telemetry JSON: flat, design fields, < 960 B
+[TEST] S1-U02 PASS  command parser: good / unknown / missing seq / too long
+[TEST] S1-U03 PASS  state rules for start / stop / resume / cancel / reset
+[TEST] S1-U04 PASS  events reported once, watchdog reset first
+[TEST] S1-U05 PASS  too-small buffer gives 0
+[TEST] S1-U06 PASS  remote command event flag created
+[S1] cmd stop seq 5 in INIT: accepted
+[S1] cmd stop seq 5 in INIT: old_seq
+[S1] cmd none seq 6 in INIT: unknown_cmd
+[TEST] S1-U07 PASS  seq replay and unknown command rejected (cmd_rejected event)
+[TEST] S1-U08 info: 734 bytes: {"t":3355769856,"state":"INIT","ir_cal":false,"nav":"LINE","motion":"INIT","m_cause":0,"spd_l":0,"spd_r":0,"enc_l":0,"enc_r":0,"ee_l":0,"ee_r":0,"dist":0,"line":0,"ir":[188,208,196],"ircal":[],"bar":"","bar_p":"","bar_act":"none","map":"----","bc_edges":0,"bc_ok":0,"bc_pt":0,"bc_err":0,"bc_why":0,"bc_n":0,"junc_s":0,"junc":0,"j_act":"none","j_ch":"","lost":false,"lost_ms":0,"cruise":80,"hump_mm":0,"hump_max_mm":0,"pitch":0,"es":0,"es_cg":0,"es_tilt":0,"a_pk":0,"hdg":999,"mclass":"stationary","yaw":0,"on_hump":false,"degraded":false,"obs_cm":0,"obs_w_cm":0,"clr_l_cm":0,"clr_r_cm":0,"act":"continue","us_rise":-1,"us_fall":-1,"us_edges":0,"us_pin":0,"us_w":0,"us_st":2,"us_mm":65535,"s5":0,"servo":90,"servo_man":false,"fault":0}
+[TEST] S1-U08 PASS  live snapshot -> telemetry JSON
+[TEST] subsystem1 SUMMARY 8 passed, 0 failed
+[TEST] subsystem2 tests start in 5 s - open the serial monitor now
+wifi: cyw43_utk_task starting (proc 1)
+wifi: cyw43_init() ...
+wifi: cyw43_init() returned, bringing interface up ...
+[S5] servo check: left, right, centre (90 deg)
+[S4] calibrating IMU (2 s) - keep the robot STILL and level
+wifi: joining "Dh" ...
+wifi: link status -> joined AP, waiting for IP (1)
+[S4] robot moved during calibration, again
+[S4] calibrating IMU (2 s) - keep the robot STILL and level
+wifi: link status -> joined AP, no IP yet (2)
+wifi: link up, ip=10.142.246.16
+[TEST] S2-U01 PASS  motion kernel objects created, GPIO IRQ enabled on core 1
+[TEST] S2-U02 PASS  4-byte command packs, unpacks and clamps
+[TEST] S2-U03 PASS  8-byte status packs and unpacks
+[TEST] S2-U04 info: TOP4=6249 TOP5=6249 DIV4=0x10 CSR4=0x1 CSR5=0x1
+[TEST] S2-U04 PASS  motor PWM configured for 20 kHz
+mqtt: connected to 10.142.246.70
+[S1] MQTT connected: telemetry 200 ms, heartbeat 1 s, events on change
+mqtt: subscribed to se14/robot/debug
+[S1] subscribed to se14/robot/cmd
+[S1] cmd ircal seq 95610805 in INIT: accepted
+[S3] calibration from the dashboard  L 219..3560  C 146..3113  R 173..3633
+[S3] line LOST
+[TEST] S2-U05 info: 50 cycles in 1000 ms
+[TEST] S2-U05 PASS  20 ms motion period (NFR5)
+[S4] WARNING: calibrated while moving, offsets may be off
+[S4] IMU offsets: acc -4 -34 -88 mg, gyro 0 0 0 (0.01 dps)
+[S4] IMU ready: LSM303DLHC (GY-511, no gyro, compass ok) at 0x19 (WHO_AM_I 0x33) - pitch from accelerometer, turn rate from wheels
+[VC] READY - press START (GP20)
+[TEST] S2-M06 info: 150 periods, avg 19986 us, min 17988 us, max 20042 us, jitter 2054 us
+[TEST] S2-M06 FAIL  motion loop 20 ms +-2 ms, timed by the task itself (NFR5)   (../app_program/subsystem2/subsystem2_test.c:230)
+[TEST] S2-U06 info: work per 20 ms cycle avg 122 us, max 213 us
+[TEST] S2-U06 PASS  motion task works < 5 ms of each 20 ms cycle, sleeps the rest
+[TEST] S2-U06 info: of 10 samples wait=0 run=10 ready=0 other=0 (state now 0x1)
+[TEST] S2-U07 PASS  E-stop -> FAULT and PWM at zero within 25 ms
+[TEST] S2-U08 PASS  reset only after the E-stop is cleared
+[TEST] subsystem2 SUMMARY 8 passed, 1 failed
+[TEST] S3-U01 PASS  barcodes A-Z (all 43 Code 39 chars) decode right (15 % noise)
+[TEST] S3-U02 PASS  barcodes read backwards decode the same character
+[TEST] S3-U03 PASS  28 elements / flat widths / damaged code are rejected
+[TEST] S3-U04 PASS  line position, steering sign, calibration range check
+[TEST] S3-U05 PASS  line lost in 8 samples (40 ms), found, junction once, junction still seen while a barcode is read
+[TEST] S3-U06 PASS  edges -> command at 3 speeds, both ways, timer wrap, within 100 ms (FR15)
+[TEST] S3-U07 PASS  spikes shorter than 1 ms inside the code are filtered
+[TEST] S3-U08 PASS  too short or damaged code -> error, lost stop bars -> * + letter read, lone mark ignored
+[TEST] S3-U09 PASS  same barcode not read twice inside 300 ms
+[TEST] S3-U13 PASS  blurred analog barcode (9 mm spot, 6 mm bars, 50 % dark) -> A-Z both ways, no wrong letter
+[TEST] S3-U14 PASS  junction from the left sensor: cross line once (+ mm past), not a barcode / the line / off the line / on a bend
+[TEST] S3-U15 PASS  junction: pair crosses a bar, then the left sensor (T-junction / pair loses the line)
+[TEST] subsystem3 SUMMARY 12 passed, 0 failed
+[TEST] S4-U01 PASS  sqrt / sin / atan2 without libm
+[TEST] S4-U02 PASS  static offsets (FR16); moving robot refused
+[TEST] S4-U03 PASS  impact on 1 sample (NFR14), tilt 60 ms, release after 1 s
+[TEST] S4-U04 PASS  pitch sign and complementary filter
+[TEST] S4-U05 PASS  humps of 20 / 10 / 23 mm (any shape) to +-1 mm (FR17, NFR15)
+[TEST] S4-U06 PASS  40 ms spike ignored, long climb = ramp
+[TEST] S4-U07 PASS  motion classes held 60 ms (FR18)
+[TEST] S4-U11 PASS  one-side hump (one wheel) 50 / 20 mm to +-3 mm, side, ramp
+[TEST] S4-U08 PASS  sample event flag created
+[TEST] S4-U09 info: state 1 (0 cal, 1 ok, 2 fault, 3 lost), WHO_AM_I 0x33, I2C errors 0
+[TEST] S4-U09 PASS  IMU ready or degraded within 6 s
+mqtt: TX [se14/robot/debug] "hb 0"
+[TEST] S4-U10 info: 50 samples in 1000 ms
+[TEST] S4-U10 PASS  IMU sampled every 20 ms (NFR13), or LOST without an IMU
+[TEST] subsystem4 SUMMARY 11 passed, 0 failed
+[TEST] S5-U01 PASS  profile pack/unpack round trip (8 bytes)
+[TEST] S5-U02 PASS  open space both sides: plan chooses a side
+[TEST] S5-U03 PASS  left side too narrow: plan goes right
+[TEST] S5-U04 PASS  closer than 10 cm: reverse and retry, then stop after the rescan limit
+[TEST] S5-U05 PASS  status byte packing (3+2+3 bits) and left/right geometry sign
+[TEST] S5-U06 PASS  4 events posted to mbf_vc_events, none dropped
+[S5] coarse scan 1960 ms (limit 1200): 410 401 380 382 382 mm
+mqtt: TX [se14/robot/debug] "hb 1"
+[S5] profile: closest 377 mm, width 168, xl 66 xr -102, clr L 150 R 153 -> action 3 (total 4180 ms)
+[TEST] S5-U07 PASS  scan task completes a scan (else: check GP12/13/14 wiring, GPIO IRQ)
+[S5] coarse scan 1960 ms, total 4180 ms, closest 377 mm, action 3
+[TEST] S5-U08 FAIL  coarse scan of 5 angles <= 1200 ms (NFR16)   (../app_program/subsystem5/subsystem5_test.c:73)
+[TEST] subsystem5 SUMMARY 7 passed, 1 failed
+[TEST] === test run end ===
+mqtt: TX [se14/robot/debug] "hb 2"

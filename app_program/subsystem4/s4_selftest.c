@@ -57,7 +57,7 @@ bool s4_st_calibration(void)
 bool s4_st_safety(void)
 {
 	s4_safety_t s;
-	s4_sample_t lv = level(), hit = { 1.8f, 0.0f, 1.9f, 0.0f, 0.0f, 0.0f }, tilt = { 0.0f, 0.5736f, 0.8192f, 0.0f, 0.0f, 0.0f };
+	s4_sample_t lv = level(), hit = { 1.8f, 0.0f, 1.9f, 0.0f, 0.0f, 0.0f }, tilt = { 0.0f, 0.7071f, 0.7071f, 0.0f, 0.0f, 0.0f };
 	bool rel = false, ok = true;
 	int i;
 
@@ -67,11 +67,15 @@ bool s4_st_safety(void)
 	for (i = 0; i < (S4_CLEAR_SAMPLES - 1); i++) { ok = ok && (s4_safety_step(&s, &lv, &rel) == S4_SAFE_OK) && !rel; }
 	ok = ok && (s4_safety_step(&s, &lv, &rel) == S4_SAFE_OK) && rel;          /* released at 1 s */
 
-	s4_safety_init(&s);                                                        /* 35 deg tilt */
-	ok = ok && (s4_safety_step(&s, &tilt, &rel) == S4_SAFE_OK);
-	ok = ok && (s4_safety_step(&s, &tilt, &rel) == S4_SAFE_OK);
+	s4_safety_init(&s);                                                        /* 45 deg tilt */
+	for (i = 0; i < (S4_TILT_SAMPLES - 1); i++) { ok = ok && (s4_safety_step(&s, &tilt, &rel) == S4_SAFE_OK); }
 	ok = ok && (s4_safety_step(&s, &tilt, &rel) == S4_SAFE_TILT);
 	ok = ok && (s4_safety_step(&s, &tilt, &rel) == S4_SAFE_OK);              /* latched: reported once */
+	{   /* 2026-11-25: one wheel on a 50 mm one-side hump (~29 deg) is NOT a tilt fault */
+		s4_sample_t lean = { -0.414f, 0.282f, 0.866f, 0.0f, 0.0f, 0.0f };
+		s4_safety_init(&s);
+		for (i = 0; i < 20; i++) { ok = ok && (s4_safety_step(&s, &lean, &rel) == S4_SAFE_OK); }
+	}
 	{   /* a 15 deg hump slope is NOT a tilt fault */
 		s4_sample_t slope = { 0.0f, 0.2588f, 0.9659f, 0.0f, 0.0f, 0.0f };
 		s4_safety_init(&s);
@@ -243,5 +247,111 @@ bool s4_st_class(void)
 	ok = ok && (c.cls == S4_TURNING);
 	for (i = 0; i < 3; i++) { (void)s4_class_step(&c, 0.0f, 50.0f, 0.3f); }
 	ok = ok && (c.cls == S4_ACCELERATING);
+	return ok;
+}
+
+/* S4-U11 (2026-11-25): ONE wheel over a hump. The robot leans sideways; height under the
+ * lifted wheel = S4_SIDE_TRACK_MM x sideways slope. 50 mm (left) and 20 mm (right) to +-2 mm,
+ * a 5 mm bump is ignored, leaning for 400 mm (sloped floor) is a ramp, not a hump. */
+static s4_sample_t lean_sample(float h_left)        /* h_left: left wheel this much higher (mm) */
+{
+	float k = h_left / (float)S4_SIDE_TRACK_MM;     /* sideways slope */
+	float n = s4_sqrtf(1.0f + (k * k));
+	s4_sample_t s = { 0.0f, 0.0f, 1.0f / n, 0.0f, 0.0f, 0.0f };
+#if S4_FWD_AXIS_Y
+	s.ax = -(float)S4_ROLL_SIGN * k / n;
+#else
+	s.ay = (float)S4_ROLL_SIGN * k / n;
+#endif
+	return s;
+}
+static uint8_t side_hump_off(s4_side_t *h, float hmax, float len, float off, float ds, float *peak, int *sd)
+{
+	uint8_t seen = 0;
+	float x;
+	for (x = -150.0f; x < len + 150.0f; x += 2.0f) {        /* 2 mm per 20 ms = 100 mm/s */
+		float u = (x < 0.0f || x > len) ? 0.0f : (x / len), v = 4.0f * u * (1.0f - u);   /* 0..1..0 */
+		s4_sample_t s = lean_sample(off + (hmax * v));
+		uint8_t ev = s4_side_step(h, &s, ds);
+		if (ev != S4_HUMP_EV_NONE) { seen |= (uint8_t)(1u << ev); }
+		if (ev == S4_HUMP_EV_DONE) { *peak = h->peak_mm; *sd = h->peak_side; }
+	}
+	return seen;
+}
+static uint8_t side_hump(s4_side_t *h, float hmax, float len, float *peak, int *sd)
+{
+	return side_hump_off(h, hmax, len, 0.0f, 2.0f, peak, sd);
+}
+bool s4_st_side(void)
+{
+	s4_side_t h;
+	float pk = 0.0f;
+	int sd = 0;
+	bool ok;
+	uint8_t seen;
+	const uint8_t both = (uint8_t)((1u << S4_HUMP_EV_START) | (1u << S4_HUMP_EV_DONE));
+	s4_side_init(&h);
+	seen = side_hump(&h, 50.0f, 200.0f, &pk, &sd);
+	ok = (seen == both) && (pk > 47.0f) && (pk < 53.0f) && (sd == 1);
+	seen = side_hump(&h, -20.0f, 120.0f, &pk, &sd);
+	ok = ok && (seen == both) && (pk > 18.0f) && (pk < 22.0f) && (sd == -1);
+	seen = side_hump(&h, 5.0f, 120.0f, &pk, &sd);
+	ok = ok && (seen == 0u);
+	{   /* 2026-11-25 log: robot already leaning 3 mm on the flat, 10 mm hump -> 10 mm, not 13 */
+		s4_side_t g;
+		s4_side_init(&g);
+		seen = side_hump_off(&g, -10.0f, 200.0f, 3.0f, 2.0f, &pk, &sd);
+		ok = ok && (seen == both) && (pk > 8.5f) && (pk < 11.5f) && (sd == -1);
+		seen = side_hump_off(&g, 30.0f, 100.0f, 3.0f, 0.0f, &pk, &sd);   /* tipped by hand, not moving */
+		ok = ok && (seen == 0u);
+	}
+	{   /* sloped floor: leaning 15 mm for 400 mm -> ramp, no DONE */
+		float x;
+		seen = 0;
+		for (x = 0.0f; x < 400.0f; x += 2.0f) {
+			s4_sample_t s = lean_sample(15.0f);
+			uint8_t ev = s4_side_step(&h, &s, 2.0f);
+			if (ev != S4_HUMP_EV_NONE) { seen |= (uint8_t)(1u << ev); }
+		}
+		ok = ok && ((seen & (1u << S4_HUMP_EV_RAMP)) != 0u) && ((seen & (1u << S4_HUMP_EV_DONE)) == 0u);
+	}
+	return ok;
+}
+
+/* S4-U12 (2026-11-25): picked up (FR27, NF21). Vertical speed from the accelerometer:
+ * a hand lift (0.6 g / 0.35 g up) is found within 100 / 200 ms; driving over a 23 mm hump at
+ * 150 mm/s, a 40 ms 1 g jolt and a 60 ms 0.6 g jolt are NOT a pick-up; nothing while not armed. */
+static int lift_run(const float *az, int n, bool armed)
+{
+	s4_lift_t l;
+	s4_lift_init(&l);
+	for (int i = 0; i < n; i++) {
+		s4_sample_t s = { 0.0f, 0.0f, az[i], 0.0f, 0.0f, 0.0f };
+		if (s4_lift_step(&l, &s, 0.02f, armed)) { return i + 1; }   /* samples until detected */
+	}
+	return 0;
+}
+bool s4_st_lift(void)
+{
+	float a[120];
+	bool ok = true;
+	int i, k;
+	for (i = 0; i < 20; i++) { a[i] = 1.6f; }                 /* firm lift */
+	k = lift_run(a, 20, true);   ok = ok && (k > 0) && (k <= 5);
+	k = lift_run(a, 20, false);  ok = ok && (k == 0);        /* not running: never */
+	for (i = 0; i < 20; i++) { a[i] = 1.35f; }                /* gentle lift */
+	k = lift_run(a, 20, true);   ok = ok && (k > 0) && (k <= 10);
+	{   /* 23 mm hump, 160 mm long, 150 mm/s: chassis rises ~half of it; a_z = 1 + z''/g, +-0.05 g noise */
+		const float L = 160.0f, v = 150.0f, H = 11.5f, dt = 0.02f, pi = 3.14159265f;
+		for (i = 0; i < 120; i++) {
+			float t = (float)i * dt, x = v * t;
+			float acc = 0.0f;                              /* mm/s^2 */
+			if (x < L) { acc = H * 0.5f * (2.0f * pi * v / L) * (2.0f * pi * v / L) * s4_sinf(2.0f * pi * x / L + pi / 2.0f); }
+			a[i] = 1.0f + (acc / 9810.0f) + (((i * 37) % 11) - 5) * 0.01f;
+		}
+		a[30] = 2.0f; a[31] = 2.0f;                       /* 40 ms jolt of +1 g */
+		a[70] = 1.6f; a[71] = 1.6f; a[72] = 1.6f;          /* 60 ms jolt of +0.6 g */
+		k = lift_run(a, 120, true);  ok = ok && (k == 0);
+	}
 	return ok;
 }

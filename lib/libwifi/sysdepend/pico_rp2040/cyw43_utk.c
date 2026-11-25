@@ -38,6 +38,22 @@
  * backoff for as long as the link is down. */
 #define WIFI_REJOIN_DELAY_US (5 * 1000 * 1000ull)
 
+/* 2026-11-20 (SE14, robot kept dropping off the phone hotspot):
+ *  - When the AP drops us (DISASSOC, e.g. a phone hotspot pruning a client) the
+ *    driver reports CYW43_LINK_DOWN (0), not a negative status, so the retry
+ *    above never fired and the robot stayed offline until a power cycle. Same
+ *    for a lost beacon (stuck in JOIN). Now: not UP for WIFI_STALL_US -> leave
+ *    and join again, for any status.
+ *  - Power saving off (CYW43_NONE_PM). The default PM2 mode sleeps the radio
+ *    between beacons; phone hotspots often treat that client as gone. Costs
+ *    some mA, which the robot's power bank does not notice. */
+#ifndef WIFI_STALL_US
+#define WIFI_STALL_US        (10 * 1000 * 1000ull)
+#endif
+#ifndef WIFI_POWERSAVE_OFF
+#define WIFI_POWERSAVE_OFF   1
+#endif
+
 /* Overridable from the makefile if an AP needs something else. MIXED accepts
  * both TKIP and AES; the driver treats it the same as WPA2_AES_PSK for a
  * pure-AES AP, so it is a strictly wider match than AES-only. */
@@ -104,7 +120,7 @@ static int scan_print_result(void *env, const cyw43_ev_scan_result_t *result)
     int i;
 
     (void)env;
-    if(result == NULL) return 0;
+    if(result == NULL) { return 0; }
 
     for(i = 0; i < result->ssid_len && i < 32; i++) {
         UB c = result->ssid[i];
@@ -146,11 +162,11 @@ static void run_diagnostic_scan(void)
         bool active;
 
         cyw43_thread_enter();
-        if(cyw43_poll != NULL) cyw43_poll();
+        if(cyw43_poll != NULL) { cyw43_poll(); }
         active = cyw43_wifi_scan_active(&cyw43_state);
         cyw43_thread_exit();
 
-        if(!active && i > 30) break;
+        if(!active && i > 30) { break; }
         (void)tk_dly_tsk(10);
     }
 
@@ -191,7 +207,7 @@ static int scan_result(void *env, const cyw43_ev_scan_result_t *result)
 {
     T_CYW43_UTK_STATUS *status = env;
 
-    if(result == NULL) return 0;
+    if(result == NULL) { return 0; }
     status->scan_count++;
     if(result->rssi > status->strongest_rssi) {
         status->strongest_rssi = result->rssi;
@@ -235,6 +251,11 @@ void cyw43_utk_task(int32_t stacd, void *exinf)
     } else {
         (void)cyw43_wifi_get_mac(&cyw43_state, CYW43_ITF_STA,
                                  radio_status.mac);
+#if WIFI_POWERSAVE_OFF
+        if(cyw43_wifi_pm(&cyw43_state, CYW43_NONE_PM) != 0) {
+            tm_printf((UB*)"wifi: could not turn power saving off\n");
+        }
+#endif
 #if TM_NET_LWIP
         /* Join instead of scan: with lwIP wired in, the point of coming up
          * is a working network, not a diagnostic scan. cyw43_cb_tcpip_init()
@@ -270,18 +291,20 @@ void cyw43_utk_task(int32_t stacd, void *exinf)
      * waking a failed high-rate service must not interfere with USB or the
      * rest of the kernel qualification. */
     if(result != 0) {
-        for(;;) (void)tk_dly_tsk(1000);
+        for(;;) { (void)tk_dly_tsk(1000); }
     }
 
 #if TM_NET_LWIP
     int32_t  prev_link_status = radio_status.link_status;
     uint64_t rejoin_at = 0;
+    uint64_t not_up_since = time_us_64();
+    uint32_t rejoins = 0;
 #endif
 
     for(;;) {
 #if TM_NET_LWIP
         cyw43_thread_enter();
-        if(cyw43_poll != NULL) cyw43_poll();
+        if(cyw43_poll != NULL) { cyw43_poll(); }
         radio_status.poll_count++;
         radio_status.link_status = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
         if(radio_status.link_status == CYW43_LINK_UP) {
@@ -307,6 +330,23 @@ void cyw43_utk_task(int32_t stacd, void *exinf)
                         time_us_64() + WIFI_REJOIN_DELAY_US: 0;
         }
 
+        /* any status that is not UP for too long (DOWN after a disassociation,
+         * JOIN stuck after a lost beacon, NOIP with no DHCP answer): start over */
+        if(radio_status.link_status == CYW43_LINK_UP) {
+            not_up_since = 0;
+        } else if(not_up_since == 0) {
+            not_up_since = time_us_64();
+        } else if(time_us_64() - not_up_since >= WIFI_STALL_US) {
+            rejoins++;
+            tm_printf((UB*)"wifi: no link for %ds (status %d) -> leave and join again (#%d)\n",
+                      (int)(WIFI_STALL_US / 1000000ull), (int)radio_status.link_status, (int)rejoins);
+            (void)cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+            (void)wifi_try_join();
+            not_up_since = time_us_64();
+            rejoin_at = 0;
+            prev_link_status = 0x7fffffff;
+        }
+
         if(rejoin_at != 0 && time_us_64() >= rejoin_at) {
             rejoin_at = 0;
             if(radio_status.link_status < 0) {
@@ -321,7 +361,7 @@ void cyw43_utk_task(int32_t stacd, void *exinf)
 #else
         was_scanning = radio_status.scan_active != 0;
         cyw43_thread_enter();
-        if(cyw43_poll != NULL) cyw43_poll();
+        if(cyw43_poll != NULL) { cyw43_poll(); }
         radio_status.poll_count++;
         radio_status.scan_active = cyw43_wifi_scan_active(&cyw43_state);
         if(was_scanning && !radio_status.scan_active) {
@@ -349,7 +389,7 @@ void cyw43_utk_task(int32_t stacd, void *exinf)
 
 void cyw43_utk_get_status(T_CYW43_UTK_STATUS *status)
 {
-    if(status == NULL) return;
+    if(status == NULL) { return; }
     mp_memory_barrir();
     *status = radio_status;
     mp_memory_barrir();

@@ -87,8 +87,8 @@ static const char *motion_name(uint8_t m)
 }
 const char *s1_cmd_name(s1_cmd_t c)
 {
-	static const char *const n[] = { "none", "start", "stop", "resume", "cancel", "reset", "servo", "map", "speed", "bcscan", "bcraw" };
-	return ((unsigned)c < 11u) ? n[c] : "?";
+	static const char *const n[] = { "none", "start", "stop", "resume", "cancel", "reset", "servo", "map", "speed", "bcscan", "bcraw", "oscan", "obypass", "ircal", "htrace" };
+	return ((unsigned)c < (unsigned)(sizeof(n) / sizeof(n[0]))) ? n[c] : "?";	/* 2026-11-25: was < 11 ("oscan".. showed "?") */
 }
 const char *s1_rej_name(s1_rej_t r)
 {
@@ -117,6 +117,9 @@ uint16_t s1_json_telemetry(char *buf, uint16_t size, const s1_snapshot_t *s)
 	kv_i(&w, "line", s->line);
 	key(&w, "ir");
 	put_c(&w, '['); put_u(&w, s->ir[0]); put_c(&w, ','); put_u(&w, s->ir[1]); put_c(&w, ','); put_u(&w, s->ir[2]); put_c(&w, ']');
+	key(&w, "ircal"); put_c(&w, '[');		/* 2026-11-22: calibration in use, raw L C R min/max */
+	if (s->ir_cal) { int i; for (i = 0; i < 6; i++) { if (i > 0) { put_c(&w, ','); } put_u(&w, s->ircal[i]); } }
+	put_c(&w, ']');
 	kv_ch(&w, "bar", s->bar);                   /* last barcode character, "" none     */
 	kv_ch(&w, "bar_p", s->bar_pend);            /* stored for the next junction        */
 	kv_s(&w, "bar_act", s1_act_name(s->bar_act));
@@ -137,7 +140,7 @@ uint16_t s1_json_telemetry(char *buf, uint16_t size, const s1_snapshot_t *s)
 	kv_u(&w, "hump_mm", s->hump_mm);
 	kv_u(&w, "hump_max_mm", s->hump_max_mm);
 	kv_i(&w, "pitch", s->pitch_x10);               /* 0.1 deg */
-	kv_u(&w, "es", s->es_why);                     /* last E-stop: 1 impact, 2 tilt, 3 both */
+	kv_u(&w, "es", s->es_why);                     /* last E-stop bits: 1 impact, 2 tilt, 4 picked up (2026-11-25) */
 	kv_u(&w, "es_cg", s->es_cg);
 	kv_u(&w, "es_tilt", s->es_tilt);
 	kv_u(&w, "a_pk", s->a_pk_cg);
@@ -193,6 +196,87 @@ uint16_t s1_json_bcraw3(char *buf, uint16_t size, uint32_t t_ms, uint32_t first,
 	put_c(&w, ']');
 	key(&w, "r"); put_c(&w, '[');
 	for (i = 0; i < n; i++) { if (i > 0u) { put_c(&w, ','); } put_u(&w, r[i]); }
+	put_c(&w, ']');
+	return end(&w);
+}
+
+uint16_t s1_json_scan_head(char *buf, uint16_t size, uint32_t t_ms, uint32_t id, int ok, int ch, int why, int part,
+                           const uint16_t *wd, uint16_t nw, uint16_t ns)
+{
+	w_t w;
+	uint16_t i;
+	char c[2];
+	begin(&w, buf, size);
+	kv_u(&w, "t", t_ms);
+	kv_u(&w, "id", id);
+	kv_u(&w, "ok", ok ? 1u : 0u);
+	c[0] = (ok && (ch > 32) && (ch < 127) && (ch != '"') && (ch != '\\')) ? (char)ch : '?'; c[1] = '\0';
+	if (ok) { kv_s(&w, "ch", c); }
+	kv_i(&w, "why", why);
+	kv_u(&w, "part", part ? 1u : 0u);
+	kv_u(&w, "ns", ns);
+	key(&w, "w"); put_c(&w, '[');
+	for (i = 0; i < nw; i++) { if (i > 0u) { put_c(&w, ','); } put_u(&w, wd[i]); }
+	put_c(&w, ']');
+	return end(&w);
+}
+
+uint16_t s1_json_htrace_head(char *buf, uint16_t size, uint32_t t_ms, uint32_t id, int kind, int peak,
+                             int max, int humps, int n, int wb, int tw, int side)
+{
+	w_t w;
+	begin(&w, buf, size);
+	kv_u(&w, "t", t_ms);
+	kv_u(&w, "id", id);
+	kv_i(&w, "kind", kind);		/* 1 hump (DONE), 2 ramp (dropped), 3 asked from the dashboard */
+	kv_i(&w, "peak", peak);		/* mm, the reported hump height (kind 1) */
+	kv_i(&w, "max", max);
+	kv_i(&w, "humps", humps);
+	kv_i(&w, "n", n);
+	kv_i(&w, "wb", wb);		/* S4_WHEELBASE_MM used by the probe */
+	kv_i(&w, "tw", tw);		/* S4_SIDE_TRACK_MM: one-side height = tw x sideways slope */
+	kv_i(&w, "side", side);		/* reported hump: 0 both wheels, 1 left wheel only, -1 right */
+	kv_i(&w, "fw", 2);		/* hump firmware: 2 = lean baseline + averaged peak + roll sign fixed (2026-11-25) */
+	return end(&w);
+}
+
+uint16_t s1_json_scan_chunk(char *buf, uint16_t size, uint32_t id, uint16_t off, const uint8_t *s, uint16_t n)
+{
+	static const char hx[] = "0123456789abcdef";
+	w_t w;
+	uint16_t i;
+	begin(&w, buf, size);
+	kv_u(&w, "id", id);
+	kv_u(&w, "off", off);
+	key(&w, "d"); put_c(&w, '"');
+	for (i = 0; i < n; i++) { put_c(&w, hx[s[i] >> 4]); put_c(&w, hx[s[i] & 15u]); }
+	put_c(&w, '"');
+	return end(&w);
+}
+
+uint16_t s1_json_oscan(char *buf, uint16_t size, uint32_t t_ms, uint32_t ver, uint32_t id, int attempt,
+                       const int16_t *a, const uint16_t *d, uint16_t n,
+                       int closest, int cang, int width, int xl, int xr, int cl, int cr, int act,
+                       int side, int lat, int fwd, int result, int gdeg, const uint16_t *g, uint16_t ng)
+{
+	w_t w;
+	uint16_t i;
+	begin(&w, buf, size);
+	kv_u(&w, "t", t_ms);
+	kv_u(&w, "ver", ver);
+	kv_u(&w, "id", id);
+	kv_i(&w, "att", attempt);
+	key(&w, "a"); put_c(&w, '[');
+	for (i = 0; i < n; i++) { if (i > 0u) { put_c(&w, ','); } put_i(&w, a[i]); }
+	put_c(&w, ']');
+	key(&w, "d"); put_c(&w, '[');			/* mm, 0 = no echo */
+	for (i = 0; i < n; i++) { if (i > 0u) { put_c(&w, ','); } put_u(&w, (d[i] == 0xFFFFu) ? 0u : d[i]); }
+	put_c(&w, ']');
+	kv_i(&w, "cl", closest); kv_i(&w, "ca", cang); kv_i(&w, "w", width);
+	kv_i(&w, "xl", xl); kv_i(&w, "xr", xr); kv_i(&w, "cL", cl); kv_i(&w, "cR", cr); kv_i(&w, "act", act);
+	kv_i(&w, "side", side); kv_i(&w, "lat", lat); kv_i(&w, "fwd", fwd); kv_i(&w, "res", result); kv_i(&w, "gdeg", gdeg);
+	key(&w, "g"); put_c(&w, '[');
+	for (i = 0; i < ng; i++) { if (i > 0u) { put_c(&w, ','); } put_u(&w, (g[i] == 0xFFFFu) ? 0u : g[i]); }
 	put_c(&w, ']');
 	return end(&w);
 }
@@ -391,7 +475,7 @@ s1_rej_t s1_cmd_parse(const char *p, uint16_t len, s1_cmd_t *cmd, uint32_t *seq)
 	uint16_t n;
 	uint32_t v = 0;
 	bool digit = false;
-	static const char *const names[] = { "start", "stop", "resume", "cancel", "reset", "servo", "map", "speed", "bcscan", "bcraw" };
+	static const char *const names[] = { "start", "stop", "resume", "cancel", "reset", "servo", "map", "speed", "bcscan", "bcraw", "oscan", "obypass", "ircal", "htrace" };
 	unsigned c;
 
 	*cmd = S1_CMD_NONE;
@@ -417,7 +501,7 @@ s1_rej_t s1_cmd_parse(const char *p, uint16_t len, s1_cmd_t *cmd, uint32_t *seq)
 
 	{
 		int k = find_key(p, len, "cmd") + 1;                  /* first character of the word */
-		for (c = 0; c < 10u; c++) {
+		for (c = 0; c < (unsigned)(sizeof(names) / sizeof(names[0])); c++) {	/* 2026-11-22: was 10 -> "oscan" (11th) was unknown */
 			if (word_is(&p[k], n, names[c])) {
 				*cmd = (s1_cmd_t)(c + 1u);
 				*seq = v;
@@ -466,6 +550,26 @@ bool s1_cmd_map(const char *p, uint16_t len, char m[4])
 	return true;
 }
 
+bool s1_cmd_ircal(const char *p, uint16_t len, uint16_t v[6], bool *sweep)
+{
+	int i = find_key(p, len, "c"), k;
+	*sweep = false;
+	if ((i < 0) || ((i + 1) >= (int)len) || (p[i] != '"')) { return false; }
+	if (((i + 6) < (int)len) && (p[i + 1] == 's') && (p[i + 2] == 'w') && (p[i + 6] == '"')) { *sweep = true; return true; }
+	if (((i + 19) >= (int)len) || (p[i + 19] != '"')) { return false; }
+	for (k = 0; k < 18; k++) {
+		char c = p[i + 1 + k];
+		uint16_t d;
+		if ((c >= '0') && (c <= '9'))      { d = (uint16_t)(c - '0'); }
+		else if ((c >= 'a') && (c <= 'f')) { d = (uint16_t)(c - 'a' + 10); }
+		else if ((c >= 'A') && (c <= 'F')) { d = (uint16_t)(c - 'A' + 10); }
+		else { return false; }
+		if ((k % 3) == 0) { v[k / 3] = 0u; }
+		v[k / 3] = (uint16_t)((v[k / 3] << 4) | d);
+	}
+	return true;
+}
+
 s1_rej_t s1_cmd_check(s1_cmd_t cmd, uint8_t st, bool still, uint8_t *remote)
 {
 	*remote = S1_REMOTE_NONE;
@@ -498,6 +602,16 @@ s1_rej_t s1_cmd_check(s1_cmd_t cmd, uint8_t st, bool still, uint8_t *remote)
 	case S1_CMD_BCSCAN:                            /* barcode test drive: only when not on a mission */
 		if ((st != S1_VC_READY) && (st != S1_VC_COMPLETE)) { return S1_REJ_STATE; }
 		break;
+	case S1_CMD_IRCAL:                             /* not while driving: the line task would stop steering */
+		if (st == S1_VC_RUNNING) { return S1_REJ_STATE; }
+		break;
+	case S1_CMD_OBYPASS:                           /* obstacle test drive: only when not on a mission */
+		if ((st != S1_VC_READY) && (st != S1_VC_COMPLETE)) { return S1_REJ_STATE; }
+		break;
+	case S1_CMD_OSCAN:                             /* obstacle scan test: robot standing still */
+		if (st == S1_VC_RUNNING) { return S1_REJ_STATE; }
+		break;
+	case S1_CMD_HTRACE:                            /* read-only: any state */
 	case S1_CMD_BCRAW:
 	case S1_CMD_SPEED:                             /* any state: used from now on */
 	case S1_CMD_MAP:

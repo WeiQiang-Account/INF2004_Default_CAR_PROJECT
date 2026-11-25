@@ -113,15 +113,28 @@ LOCAL void compass_step(void)
 	s4_heading_publish(-(float)S4_MAG_SIGN * s4_atan2f(fy, fx) * S4_RAD2DEG, TRUE);
 }
 
+LOCAL s4_lift_t	lift;			/* pick-up detection (FR27) */
+#define S4_VC_RUNNING	2u			/* vc_status_byte() state: RUNNING (subsystem5/vehicle_ctrl.c) */
+
 LOCAL void check_safety(const s4_sample_t *s)
 {
 	BOOL		released = FALSE;
 	uint32_t	start;
 	bool		rel = false;
+	bool		running = ((vc_status_byte() & 7u) == S4_VC_RUNNING);
 
 	s4_note_accel(s4_accel_mag(s));
 	start = s4_safety_step(&safety, s, &rel);
 	released = rel ? TRUE : FALSE;
+#if S4_LIFT_ENABLE
+	if (s4_lift_step(&lift, s, (float)S4_PERIOD_MS / 1000.0f, running && !safety.latched)) {
+		start |= S4_SAFE_LIFT;			/* picked up: same stop as an impact (FR27) */
+		safety.latched = true;			/* released after 1 s level and calm, like a tilt */
+		safety.calm_count = 0u;
+	}
+#else
+	(void)running;
+#endif
 
 	if (start != S4_SAFE_OK) {
 		(void)tk_set_flg(flg_estop, ESTOP_BIT);		/* IF-08: Motion stops at once, bypassing the VC */
@@ -129,9 +142,10 @@ LOCAL void check_safety(const s4_sample_t *s)
 		(void)vc_post(VC_EV_MAKE(VC_EV_IMPACT, start));
 		s4_set_imu_state(S4_IMU_FAULT);
 		s4_note_estop((UINT)start, s4_accel_mag(s), s4_tilt_deg(s));
-		S4_PRINT("[S4] E-STOP: %s%s |a| %d cg, tilt %d deg\n",
+		S4_PRINT("[S4] E-STOP: %s%s%s |a| %d cg, tilt %d deg\n",
 			 ((start & S4_SAFE_IMPACT) != 0u) ? "IMPACT " : "",
-			 ((start & S4_SAFE_TILT) != 0u) ? "TILT" : "",
+			 ((start & S4_SAFE_TILT) != 0u) ? "TILT " : "",
+			 ((start & S4_SAFE_LIFT) != 0u) ? "PICKED UP" : "",
 			 (INT)(s4_accel_mag(s) * 100.0f), (INT)s4_tilt_deg(s));
 	}
 	if (released) {
@@ -152,6 +166,7 @@ EXPORT void imu_safety_task(INT stacd, void *exinf)
 
 	(void)stacd; (void)exinf;
 	s4_safety_init(&safety);
+	s4_lift_init(&lift);
 	s4_cal_begin(&cal);
 
 	if (!mpu_init(true) || !calibrate()) {

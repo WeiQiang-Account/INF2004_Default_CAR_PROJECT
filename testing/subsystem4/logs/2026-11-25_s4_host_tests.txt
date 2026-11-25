@@ -1,0 +1,10 @@
+# 2026-11-25 13:16 PC host test, make -C testing/subsystem4/host_tests (gcc 11), Temp_Test copy
+[HOST] S4-U01 PASS  sqrt / sin / atan2 without libm
+[HOST] S4-U02 PASS  static offsets; moving robot refused
+[HOST] S4-U03 PASS  impact on 1 sample, tilt (40 deg) after 100 ms, 30 deg one-side lean is not a tilt, release after 1 s, slope is not a tilt
+[HOST] S4-U04 PASS  pitch sign and complementary filter
+[HOST] S4-U05 PASS  20 / 10 / 23 mm (peak, no flat top) humps to +-1 mm, run maximum kept
+[HOST] S4-U06 PASS  40 ms spike ignored, long climb = ramp
+[HOST] S4-U07 PASS  stationary / moving / turning / accelerating, held 60 ms
+[HOST] S4-U11 PASS  one wheel over a hump: 50 mm left / 20 mm right to +-3 mm, 10 mm on a leaning robot, 5 mm / by hand ignored, sloped floor = ramp
+0 failed

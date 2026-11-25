@@ -1,0 +1,11 @@
+# 2026-11-25 13:16 PC host test: gcc host_profile_test.c obstacle_profile.c -lm (obstacle profile / bypass plan), Temp_Test copy
+nothing ahead          found=0 closest=  0 width=  0 xl=   0 xr=   0 clrL=  0 clrR=  0 action=0
+box 80mm wide centred  found=1 closest=180 width= 78 xl=  31 xr= -47 clrL=500 clrR=500 action=2
+box shifted left       found=1 closest=200 width= 75 xl=  92 xr=  17 clrL=250 clrR=500 action=3
+box shifted right      found=1 closest=201 width= 75 xl= -17 xr= -92 clrL=500 clrR=250 action=2
+too close (80mm)       found=1 closest= 80 width= 65 xl=  29 xr= -36 clrL=250 clrR=240 action=4
+wide wall              found=1 closest=150 width= 93 xl=  54 xr= -39 clrL=250 clrR=107 action=2
+wall at 250 (ok range) found=1 closest=250 width= 65 xl=  91 xr=  26 clrL=250 clrR=135 action=2
+box fills the sweep    closest=178 width=158 clrL=250 clrR=250 action=2
+
+ALL PASSED

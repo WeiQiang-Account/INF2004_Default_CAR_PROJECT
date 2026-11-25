@@ -197,6 +197,31 @@ uint32_t s4_safety_step(s4_safety_t *s, const s4_sample_t *smp, bool *released)
 	return start;
 }
 
+/* ================================================================ pick-up (FR27) */
+void s4_lift_init(s4_lift_t *l)
+{
+	l->v = 0.0f;
+	l->n = 0u;
+}
+
+bool s4_lift_step(s4_lift_t *l, const s4_sample_t *s, float dt_s, bool armed)
+{
+	float a = s->az - 1.0f;                              /* g, + = accelerating upwards */
+	if (!armed) {
+		s4_lift_init(l);
+		return false;
+	}
+	if (a > S4_LIFT_CLIP_G) { a = S4_LIFT_CLIP_G; }
+	if (a < -S4_LIFT_CLIP_G) { a = -S4_LIFT_CLIP_G; }
+	l->v = (l->v + (a * 9.81f * dt_s)) * S4_LIFT_LEAK;   /* m/s, + = rising */
+	if (l->v > S4_LIFT_V_MPS) {
+		if (l->n < 255u) { l->n++; }
+	} else {
+		l->n = 0u;
+	}
+	return l->n == (uint8_t)S4_LIFT_SAMPLES;             /* reported once */
+}
+
 /* ================================================================ pitch */
 static float fwd_axis(const s4_sample_t *s)
 {
@@ -312,7 +337,7 @@ uint8_t s4_hump_step(s4_hump_t *h, float pitch, float ds, uint32_t dt_ms)
 	switch (h->state) {
 	case S4_FLAT:
 		if (h->h_mm < S4_HUMP_END_MM) { h->armed = true; }
-		if (h->armed && (ds > 0.0f) && (h->h_mm > S4_HUMP_START_MM)) {   /* only while moving: lifting it by hand is no hump */
+		if (h->armed && (ds >= S4_MIN_DS_MM) && (h->h_mm > S4_HUMP_START_MM)) {   /* only while moving: lifting it by hand is no hump */
 			if (++h->count >= S4_CLIMB_SAMPLES) {
 				h->state = S4_CLIMBING;
 				h->count = 0;
@@ -368,6 +393,78 @@ uint8_t s4_hump_step(s4_hump_t *h, float pitch, float ds, uint32_t dt_ms)
 			h->count = 0;
 		}
 		break;
+	}
+	return ev;
+}
+
+/* ================================================================ one-side hump */
+float s4_side_slope(const s4_sample_t *s)
+{
+	/* sideways axis, "left side up" = +. Y forward: X points right, left up -> ax < 0.
+	   X forward: Y points left, left up -> ay > 0. */
+#if S4_FWD_AXIS_Y
+	float a = -(float)S4_ROLL_SIGN * s->ax;
+#else
+	float a = (float)S4_ROLL_SIGN * s->ay;
+#endif
+	return (s->az > 0.2f) ? (a / s->az) : 0.0f;
+}
+
+void s4_side_init(s4_side_t *h)
+{
+	h->state = 0u; h->count = 0u; h->init = false; h->armed = true;
+	h->slope = 0.0f; h->h_mm = 0.0f; h->peak_mm = 0.0f;
+	h->side = 0; h->peak_side = 0; h->run_mm = 0.0f;
+	h->base = 0.0f; h->ai = 0u;
+	for (unsigned i = 0; i < (unsigned)S4_SIDE_PEAK_N; i++) { h->avg[i] = 0.0f; }
+}
+
+uint8_t s4_side_step(s4_side_t *h, const s4_sample_t *s, float ds)
+{
+	uint8_t ev = S4_HUMP_EV_NONE;
+	float k = s4_side_slope(s), a, rel, m = 0.0f;
+	unsigned i;
+	if (!h->init) { h->slope = k; h->base = k; h->init = true; }
+	else { h->slope = (S4_SIDE_ALPHA * h->slope) + ((1.0f - S4_SIDE_ALPHA) * k); }
+	rel = h->slope - h->base;
+	a = (rel < 0.0f) ? -rel : rel;
+	h->h_mm = (float)S4_SIDE_TRACK_MM * a;
+	h->side = (rel >= 0.0f) ? 1 : -1;
+	if (h->state == 0u) {                                /* the lean on the flat, never during a hump */
+		if (!h->armed) { h->base += (h->slope - h->base) * 0.05f; }        /* after a ramp: take the new floor */
+		else if (h->h_mm < S4_HUMP_END_MM) { h->base += (h->slope - h->base) * S4_SIDE_BASE_K; }
+	}
+	h->avg[h->ai] = h->h_mm;
+	h->ai = (uint8_t)((h->ai + 1u) % (unsigned)S4_SIDE_PEAK_N);
+	for (i = 0; i < (unsigned)S4_SIDE_PEAK_N; i++) { m += h->avg[i]; }
+	m /= (float)S4_SIDE_PEAK_N;
+
+	if (h->state == 0u) {
+		if (h->h_mm < S4_HUMP_END_MM) { h->armed = true; }
+		if (h->armed && (ds >= S4_MIN_DS_MM) && (h->h_mm > S4_HUMP_START_MM)) {   /* only while moving */
+			if (++h->count >= S4_CLIMB_SAMPLES) {
+				h->state = 1u; h->count = 0u;
+				h->peak_mm = m; h->peak_side = h->side; h->run_mm = 0.0f;
+				ev = S4_HUMP_EV_START;
+			}
+		} else if (h->h_mm <= S4_HUMP_START_MM) {
+			h->count = 0u;
+		}
+	} else {
+		if (ds > 0.0f) { h->run_mm += ds; }
+		if (m > h->peak_mm) { h->peak_mm = m; h->peak_side = h->side; }
+		if (h->h_mm < S4_HUMP_END_MM) {
+			if (++h->count >= S4_LEVEL_SAMPLES) {    /* both wheels back on the floor for 100 ms */
+				h->state = 0u; h->count = 0u;
+				ev = S4_HUMP_EV_DONE;
+			}
+		} else {
+			h->count = 0u;
+			if (h->run_mm > (float)S4_SIDE_RAMP_MM) {   /* leaning all along: sloped floor */
+				h->state = 0u; h->count = 0u; h->armed = false;
+				ev = S4_HUMP_EV_RAMP;
+			}
+		}
 	}
 	return ev;
 }

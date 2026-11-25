@@ -23,7 +23,9 @@
 #include <tm/tmonitor.h>
 
 #define MQTT_UTK_HEARTBEAT_MS   5000
-#define MQTT_UTK_KEEPALIVE_S    60
+#define MQTT_UTK_KEEPALIVE_S    10	/* 2026-11-20: 60 -> 10. A dead broker connection (Wi-Fi dropped
+					   under it) is noticed after 1.5 x this and reconnected, instead
+					   of the dashboard going silent for up to 90 s */
 #define MQTT_UTK_RETRY_MS       3000
 
 /* Inbound message staging. A publish arrives as one topic callback followed by

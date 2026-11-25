@@ -49,6 +49,16 @@ UW	s3_junction_count(void);	/* cross-junctions seen (all 3 sensors black) */
 BOOL	s3_adc_edge_pop(s3_edge_t *e);	/* barcode edges made from the analog value (S3_BC_FROM_ADC) */
 UW	s3_bar_edges(void);
 INT	s3_bcraw_get3(UW *from, UB *l, UB *c, UB *r, INT max);	/* left/centre/right samples (recorded run) */
+UW	s3_raw_total(void);
+/* 2026-11-22 IR calibration (raw ADC, L C R): v = {Lmin, Lmax, Cmin, Cmax, Rmin, Rmax} */
+INT	s3_cal_get(uint16_t v[6]);			/* 1 = calibrated, v filled; 0 = not yet */
+INT	s3_cal_set(const uint16_t v[6]);		/* use these (saved) values; -1 = implausible */
+void	s3_cal_redo(void);				/* sweep again (10 s) */				/* barcode-sensor samples taken so far (5 ms each) */
+/* 2026-11-20 scan capture: every finished read (good or failed) keeps the barcode-sensor samples
+   from just before it started, its result and its bar/gap widths, for the dashboard's scan log */
+UW	s3_scan_id(void);				/* 0 none yet; changes with every finished read */
+INT	s3_scan_head(UW id, INT *ok, INT *ch, INT *why, INT *part, UH *w, INT maxw, INT *ns);	/* -> n widths (0.1 mm), -1 = gone */
+INT	s3_scan_samples(UW id, INT off, UB *out, INT max);	/* -> n samples from off, -1 = gone */
 INT	s3_bcraw_get(UW *from, UB *out, INT max);	/* barcode-sensor samples since *from (5 ms each): 0..100 dark %, +128 = bar */		/* GP7 edges so far (barcode sensor works?)   */
 UW	s3_barcode_errors(void);	/* failed barcode reads                      */
 UW	s3_barcode_count(void);		/* good barcode reads (increments per read)  */

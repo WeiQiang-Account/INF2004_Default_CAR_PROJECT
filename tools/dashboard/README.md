@@ -36,5 +36,24 @@ Everything is on `dashboard.html`:
   straight over a barcode (distance = barcode length + 10 cm, speed 50 mm/s) and the
   wave shows what the left sensor saw. "Live sensor" streams the wave without moving.
 
+- **Scan log** (same card, 2026-11-20): every finished read (good or failed) arrives on
+  `se14/robot/bcscan` with what the left sensor saw (every 5 ms sample, sent after the read so
+  Wi-Fi gaps do not lose it), the bar/gap widths the robot measured and its result. Type the
+  letter really printed on the barcode into each scan, then **Download scan log** (JSON). The
+  log stays in the browser after a reload until **Clear log**.
+- The robot plays a short rising tune (buzzer) each time a barcode is read completely, and
+  slows to 60 mm/s while it is over a barcode (`S5_BC_SLOW_MM_S`).
+
+- **Obstacle scan log** (2026-11-22, own card): every ultrasonic scan arrives on `se14/robot/oscan`
+  with all its readings (servo angle + distance), the box the robot worked out, the bypass it
+  planned (drawn from above, blue band = robot width) and the side-guard pings while passing.
+  Type the real box width / depth / distance, then **Download obstacle log** (JSON).
+
+- **Hump test** (2026-11-25, v27, own card): after every hump (and on **Capture last 8 s**, command
+  `{"cmd":"htrace"}`) the robot sends its 20 ms trace on `se14/robot/hscan`: pitch, the height it
+  worked out under its front, the height of ONE wheel above the other (one-side hump, v28), distance and hump state. **Drive over hump** uses the same straight
+  test drive as the barcode scan. Type the real (ruler) height; the table shows the error per height
+  and speed. **Download hump log** (JSON).
+
 `barcode_test.html` is the older stand-alone version of the scan test (same commands).
 It is no longer needed.

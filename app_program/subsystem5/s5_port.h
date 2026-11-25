@@ -9,6 +9,7 @@
 
 /* Motion (Buddy 2). deg: + = left, - = right.  mm: + forward, - reverse. */
 void s5_motion_stop(void);
+int  s5_odometer_mm(void);		/* mean wheel distance since power-on, mm (2026-11-25, pass check) */
 void s5_motion_drive(int mm_per_s);
 void s5_motion_move(int mm);
 void s5_motion_move_v(int mm, int v);	/* straight move at speed v mm/s (barcode scan) */
@@ -24,6 +25,7 @@ void s5_fault_set(int on);		/* flg_fault: FAULT_BIT_NO_ECHO             */
 /* ---- weak hooks (override in your own subsystem) ----------------------------- */
 int  s5_hook_line_detected(void);	/* Buddy 3: any IR sensor over the line (default 0) */
 int  s5_hook_line_lost(void);		/* Buddy 3: 1 line lost, 0 on the line, -1 unknown (default) */
+int  s5_hook_barcode_active(void);	/* Buddy 3: a barcode is under the sensor / being read (default 0) */
 int  s5_hook_line_ready(void);		/* Buddy 3: IR calibration finished (default 1)    */
 int  s5_hook_imu_ready(void);		/* Buddy 4: IMU calibrated (default 1)              */
 int  s5_hook_remote_poll(void);		/* Buddy 1: 0 none, 1 start, 2 stop (default 0)     */

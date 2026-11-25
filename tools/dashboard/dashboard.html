@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SE14 Robot Dashboard</title>
-<!-- version 2026-11-18 (v21: barcode scan test merged in) -->
+<!-- version 2026-11-25 (v28: one-side humps; v27: hump test log; v25: IR calibration shown, saved and re-used at start-up; v24: obstacle scan log) -->
 <!--
   SE14 robot dashboard. Open this file in Chrome / Edge on the laptop that runs Mosquitto.
   Needs a WebSocket listener in mosquitto.conf (see tools/dashboard/README.md):
@@ -106,6 +106,24 @@ canvas{width:100%;height:120px;display:block}
 .bcprog{height:8px;background:var(--track);border-radius:4px;overflow:hidden;margin-top:6px}
 .barpic{display:flex;height:26px;border:1px solid var(--line);border-radius:4px;overflow:hidden;margin-top:4px;background:#fff}
 .barpic span{display:block;height:100%}
+.scan{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px}
+.scan.ok{border-left:5px solid var(--ok)} .scan.bad{border-left:5px solid var(--bad)}
+.scan .top{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.scan .res{font-weight:700} .scan .res.ok{color:var(--ok)} .scan .res.bad{color:var(--bad)}
+.scan input{width:54px;text-transform:uppercase;text-align:center;font-weight:700}
+.scan input.right{border-color:var(--ok)} .scan input.wrong{border-color:var(--bad)}
+.scan canvas{width:100%;height:70px;display:block;margin-top:6px;background:var(--bg);border-radius:4px}
+.oscan{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px;display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:10px}
+@media (max-width:700px){.oscan{grid-template-columns:1fr}}
+.oscan canvas{width:100%;height:340px;display:block;background:var(--bg);border-radius:6px}
+.oscan .kv{grid-template-columns:auto 1fr}
+.oscan input{width:70px}
+.oscan .res{font-weight:700}
+.hump{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px}
+.hump canvas{width:100%;height:230px;display:block;background:var(--bg);border-radius:6px;margin-top:6px}
+.hump .top{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.hump .res{font-weight:700} .hump .res.ok{color:var(--ok)} .hump .res.warn{color:var(--warn)} .hump .res.bad{color:var(--bad)}
+.hump input{width:70px}
 .scanin{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:8px}
 .scanin label{display:flex;flex-direction:column;font-size:12px;color:var(--muted);gap:2px}
 .scanin input,.scanin select{width:90px}
@@ -120,7 +138,7 @@ select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--li
 </head>
 <body>
 <header>
-  <h1>SE14 Robot <span class="age">v21</span></h1>
+  <h1>SE14 Robot <span class="age">v28</span></h1>
   <a href="#bcscan" style="color:var(--accent);font-weight:600">Barcode scan test ↓</a>
   <div class="conn">
     <label for="host" class="age">Broker</label>
@@ -207,6 +225,17 @@ select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--li
         <span id="rec_n" class="age">not recording</span>
       </div>
       <div class="hint">Press Start recording, then START the robot and let it drive through the junction(s). Then Stop + download, and send the CSV file. It saves every 5 ms sample of the left / centre / right sensors and marks the junctions, barcodes and other events.</div>
+      <div class="scanin" style="margin-top:16px">
+        <b style="font-size:13px">Scan log (every finished barcode read, kept even after a page reload)</b>
+        <button id="sl_dl">Download scan log</button>
+        <button id="sl_clear">Clear log</button>
+        <label>Setup for the next scans<input id="sl_setup" style="width:200px" placeholder="e.g. 8 mm, knob 1/2 turn"></label>
+        <span id="sl_n" class="age">no scans yet</span>
+      </div>
+      <div class="hint"><b>Comparing sensor heights:</b> type the setup (height above the paper, knob position, tubes...) into "Setup for the next scans" BEFORE the passes; every new scan is tagged with it. The table below compares setups: <b>thin/wide</b> is how dark a thin bar looks compared with a wide bar (0.35 or more reads reliably, under 0.2 thin bars get lost).</div>
+      <div id="sl_sum"></div>
+      <div class="hint">After each pass, type the letter that is <b>really</b> printed on the barcode into the box of that scan (green = robot got it right, red = wrong / failed). When you have a few, press Download scan log and send the file. Each scan keeps what the left sensor saw (shaded = counted as a bar) and the bar/gap widths the robot measured.</div>
+      <div id="sl_list"></div>
       <div class="hint">A good pass shows 15 shaded blocks (the bars) with white between them. Thin bars are found even if they only rise a little; if bars still merge, lower the sensor / point it straight down. The wave streams during a scan, or with "Live sensor" on (e.g. when sliding the robot by hand).</div>
     </section>
 
@@ -230,6 +259,16 @@ select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--li
       <div class="ir"><div><span id="ir0"></span></div><div><span id="ir1"></span></div><div><span id="ir2"></span></div></div>
       <div class="ir-l"><div id="irv0">L</div><div id="irv1">C</div><div id="irv2">R</div></div>
       <div class="hint">Dark bar = sensor over black. Centred on the line: middle high, sides low.</div>
+      <div class="lbl" style="margin-top:10px"><span>IR calibration in use (raw: white … black)</span><span id="cal_q"></span></div>
+      <div class="kv" id="cal_now"><div>-</div><div>not calibrated yet</div></div>
+      <div class="lbl" style="margin-top:6px"><span>Saved calibration</span></div>
+      <div class="kv" id="cal_saved"><div>-</div><div>none saved</div></div>
+      <div class="scanin" style="margin-top:8px">
+        <button id="cal_save">Save this calibration</button>
+        <button id="cal_redo">Recalibrate (sweep 10 s)</button>
+        <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="cal_auto" style="width:auto"> use saved at start-up</label>
+      </div>
+      <div class="hint" id="cal_msg">After a good start-up sweep, press <b>Save this calibration</b>. With "use saved at start-up" ticked, the dashboard sends it to the robot every time it starts, so no sweep is needed (keep this page open and connected when you switch the robot on). Recalibrate after changing the sensor height or the sensitivity knob.</div>
     </section>
 
     <section class="card">
@@ -307,6 +346,44 @@ select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--li
         <button data-sv="-1">Auto</button>
       </div>
       <div class="hint">Only while the robot is not RUNNING (START switches back to auto). The robot never turns the servo past 45–135° (S5_SERVO_LIMIT_MIN/MAX in s5_config.h). "Nearest object" then measures in that direction.</div>
+    </section>
+
+    <section class="card wide" id="oscanlog">
+      <h2>Obstacle scan log (every ultrasonic scan, seen from above)</h2>
+      <div class="scanin">
+        <button class="primary" id="ol_go">Scan obstacle now</button>
+        <button class="primary" id="ob_go">Scan + go round</button>
+        <label>after going round<select id="ob_line"><option value="0">stop where the line would be</option><option value="1">find the line + keep following</option></select></label>
+        <button data-cmd="stop">Stop</button>
+        <button id="ol_dl">Download obstacle log</button>
+        <button id="ol_clear">Clear log</button>
+        <span id="ol_n" class="age">no scans yet</span>
+      </div>
+      <div class="hint"><b>Scan + go round</b>: from READY, the robot scans and drives round the box exactly as in a mission (no line following before it), then stops where the line would be - or finds the line and carries on. <b>Stop</b> pauses it; press Stop again to cancel. <b>Scan obstacle now</b>: robot not running (READY / PAUSED / FAULT), it stays where it is and only turns the ultrasonic. Put the box in front of it at the distance it would normally stop (~15-20 cm). Each scan shows what the ultrasonic saw (dots), the box it worked out (orange), and the path it planned round it (blue band = the robot's width). After each try, type the box's <b>real</b> width, depth and the distance from the front of the robot to the box when it stopped, then Download and send the file.</div>
+      <div id="ol_list"></div>
+    </section>
+
+
+    <section class="card wide" id="humplog">
+      <h2>Hump test (how high the robot thinks each hump is)</h2>
+      <div class="scanin">
+        <label>Real hump height (mm)<input id="hu_real" type="number" min="0" max="200" step="1" placeholder="measure it"></label>
+        <label>Distance (mm)<input id="hu_d" type="number" min="50" max="800" step="10" value="500"></label>
+        <label>Speed (mm/s)<input id="hu_v" type="number" min="20" max="150" step="5" value="60"></label>
+        <label>Return to start<select id="hu_back"><option value="0">no</option><option value="1">yes</option></select></label>
+        <button class="primary" id="hu_go">Drive over hump</button>
+        <button id="hu_cap">Capture last 8 s</button>
+        <button data-cmd="stop">Stop</button>
+        <button data-cmd="reset">Reset FAULT</button>
+      </div>
+      <div class="scanin">
+        <button id="hu_dl">Download hump log</button>
+        <button id="hu_clear">Clear log</button>
+        <span id="hu_n" class="age">no humps yet</span>
+      </div>
+      <div class="hint"><b>How to test:</b> measure the hump with a ruler (highest point above the floor) and type it in <b>Real hump height</b>. Robot in <b>READY</b>, about 10 cm before the hump, pointing straight over it. <b>Drive over hump</b> drives straight (no line following) the distance you set: hump length + robot length + 10 cm (≈ 500 mm). After every hump the robot sends what it measured, every 20 ms: <b>blue</b> = the height it worked out under its front (hump under both wheels), <b>purple</b> = how high ONE wheel is above the other (hump under one side), <b>orange</b> = the tilt (pitch). For a one-side hump, put it under the left or right wheel only. <b>Check the side once:</b> robot standing still, lift its <b>left</b> wheel about 2 cm for 2 s, put it down, press <b>Capture last 8 s</b>: the line under the chart must say "(left wheel)". If it says right, set <code>S4_ROLL_SIGN</code> to -1 in s4_config.h. If it did <b>not</b> report a hump, press <b>Capture last 8 s</b> straight away so we can see why. Do 5+ runs at the same speed, then try another speed; send the downloaded file.</div>
+      <div id="hu_sum"></div>
+      <div id="hu_list"></div>
     </section>
 
     <section class="card wide">
@@ -470,6 +547,7 @@ function onTelemetry(t){
   set("v_line", (t.line > 0 ? "+" : "") + t.line);
   $("g_line").style.left = (50 + Math.max(-100, Math.min(100, t.line)) / 2) + "%";
   (t.ir || []).forEach((v, i) => { $("ir" + i).style.height = Math.min(100, v / 40.95) + "%"; set("irv" + i, ["L ","C ","R "][i] + v); });
+  calTelemetry(t);
   set("v_obs", t.obs_cm > 0 ? t.obs_cm + " cm" : "clear"); $("v_obs").classList.toggle("dim", !(t.obs_cm > 0));
   set("v_obsw", t.obs_w_cm ? t.obs_w_cm + " cm" : "-");
   set("v_clr", (t.clr_l_cm || t.clr_r_cm) ? t.clr_l_cm + " / " + t.clr_r_cm + " cm" : "-");
@@ -497,7 +575,7 @@ function onTelemetry(t){
   set("v_hump", (t.on_hump ? "ON HUMP, " : "") + t.hump_mm + " mm"); set("v_humpmax", t.hump_max_mm + " mm");
   set("v_deg", t.degraded ? "IMU lost: slow mode" : "normal");
   if (t.es !== undefined) {
-    const why = { 1: "impact", 2: "tilt", 3: "impact + tilt" }[t.es];
+    const why = { 1: "impact", 2: "tilt", 3: "impact + tilt", 4: "picked up", 5: "impact + picked up", 6: "tilt + picked up", 7: "impact + tilt + picked up" }[t.es];
     set("v_es", why ? (why + ": " + (t.es_cg / 100).toFixed(2) + " g, " + t.es_tilt + "°") : "none");
     set("v_apk", (t.a_pk / 100).toFixed(2) + " g (limit 2.50)");
   }
@@ -600,11 +678,335 @@ function onMessage(topic, text){
     if (topic === "se14/robot/debug") return;
     const j = JSON.parse(text);
     if (topic === "se14/robot/bcraw"){ recSamples(j); pushSamples(j.i, j.s); return; }
+    if (topic === "se14/robot/bcscan"){ onScan(j); return; }
+    if (topic === "se14/robot/oscan"){ onOscan(j); return; }
+    if (topic === "se14/robot/hscan"){ onHscan(j); return; }
     if (topic === "se14/robot/telemetry") onTelemetry(j);
     else if (topic === "se14/robot/heartbeat") onHeartbeat(j);
     else if (topic === "se14/robot/event") onEvent(j);
   } catch(e){ logLine("Could not read " + topic + ": " + text, "warn"); }
 }
+
+
+/* ------------------------------------------------------------------ scan log (se14/robot/bcscan, v23) */
+/* header {"t","id","ok","ch"?,"why","part","ns","w":[0.1 mm]} then chunks {"id","off","d":hex} (2 hex per 5 ms sample) */
+let scans = [];
+try { scans = JSON.parse(store.get("se14.scans", "[]")) || []; } catch(e){ scans = []; }
+const scanById = new Map();             /* robot id -> scan (current power-up) */
+let scanSaveT = null;
+function scanSave(){ clearTimeout(scanSaveT); scanSaveT = setTimeout(() => store.set("se14.scans", JSON.stringify(scans)), 500); }
+function onScan(j){
+  if (Array.isArray(j.w)){
+    const old = scanById.get(j.id);
+    if (old && old.t_robot === j.t) return;                 /* same header twice */
+    const sc = { key: Date.now() + "-" + j.id, id: j.id, t_robot: j.t, at: new Date().toISOString(), ok: j.ok, ch: j.ch || "",
+                 why: j.why, part: j.part, w: j.w, ns: j.ns, s: new Array(j.ns).fill(-1), got: 0, truth: "",
+                 setup: ($("sl_setup").value || "").trim() };
+    scanById.set(j.id, sc); scans.unshift(sc); if (scans.length > 200) scans.pop();
+    renderScans(); scanSave(); return;
+  }
+  const sc = scanById.get(j.id); if (!sc || typeof j.d !== "string") return;
+  for (let k = 0; k + 1 < j.d.length; k += 2){
+    const i = j.off + k / 2; if (i >= sc.ns) break;
+    if (sc.s[i] < 0) sc.got++;
+    sc.s[i] = parseInt(j.d.substr(k, 2), 16);
+  }
+  drawScan(sc); scanStatus(sc); if (sc.got >= sc.ns){ scanSave(); renderScans(); }
+}
+function scanStatus(sc){
+  const el = document.getElementById("sls_" + sc.key); if (!el) return;
+  el.textContent = sc.got >= sc.ns ? (sc.ns * 0.005).toFixed(1) + " s of sensor data" : "receiving " + sc.got + " / " + sc.ns + " samples…";
+}
+function drawScan(sc){
+  const c = document.getElementById("slc_" + sc.key); if (!c) return;
+  const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  if (!r.width) return;
+  c.width = r.width * dpr; c.height = r.height * dpr;
+  const g = c.getContext("2d"); g.scale(dpr, dpr);
+  const css = getComputedStyle(document.documentElement), W = r.width, H = r.height, n = Math.max(sc.ns, 1);
+  const x = i => i * W / n, y = v => H - 3 - (v / 100) * (H - 6);
+  g.fillStyle = css.getPropertyValue("--infobg").trim();
+  for (let i = 0; i < sc.ns; i++) if (sc.s[i] >= 128) g.fillRect(x(i), 0, Math.max(W / n, 1), H);
+  g.strokeStyle = css.getPropertyValue("--accent").trim(); g.lineWidth = 1.5; g.beginPath();
+  let pen = false;
+  for (let i = 0; i < sc.ns; i++){ const v = sc.s[i]; if (v < 0){ pen = false; continue; }
+    const yy = y(v & 127); if (pen) g.lineTo(x(i), yy); else { g.moveTo(x(i), yy); pen = true; } }
+  g.stroke();
+}
+function scanWidths(sc){
+  if (!sc.w.length) return "no widths";
+  const f = a => a.map(v => (v / 10).toFixed(1)).join(" ");
+  return "bars (mm): " + f(sc.w.filter((_, i) => i % 2 === 0)) + "  |  gaps (mm): " + f(sc.w.filter((_, i) => i % 2 === 1));
+}
+/* v26: how well the thin bars come through, from the samples themselves */
+function scanMetrics(sc){
+  const v = (sc.s || []).filter(x => x >= 0); if (v.length < 20) return null;
+  const val = v.map(x => x & 127), srt = val.slice().sort((a, b) => a - b);
+  const white = srt[Math.floor(srt.length * 0.1)];
+  const runs = []; let cur = null;
+  for (const x of v){ if (x >= 128){ if (!cur){ cur = { len: 0, peak: 0 }; runs.push(cur); } cur.len++; cur.peak = Math.max(cur.peak, x & 127); } else cur = null; }
+  const med = a => { if (!a.length) return null; const b = a.slice().sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
+  if (runs.length < 2) return { white, bars: runs.length, thin: null, wide: null, ratio: null };
+  const lens = runs.map(r => r.len), thr = (Math.min(...lens) + Math.max(...lens)) / 2;
+  const thin = med(runs.filter(r => r.len <= thr).map(r => r.peak - white)), wide = med(runs.filter(r => r.len > thr).map(r => r.peak - white));
+  return { white, bars: runs.length, thin, wide, ratio: (thin !== null && wide) ? thin / wide : null };
+}
+function metricText(m){
+  if (!m) return "";
+  const f = x => (x === null || x === undefined) ? "-" : "+" + x + "%";
+  return "bars seen " + m.bars + "/15 · white " + m.white + "% · thin bars " + f(m.thin) + " · wide bars " + f(m.wide) + " · thin/wide " + (m.ratio === null ? "-" : m.ratio.toFixed(2));
+}
+function renderSummary(){
+  const groups = new Map();
+  scans.forEach(sc => { const k = sc.setup || "(no setup)"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(sc); });
+  if (!groups.size){ $("sl_sum").innerHTML = ""; return; }
+  const med = a => { a = a.filter(x => x !== null && x !== undefined); if (!a.length) return null; a.sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; };
+  let h = '<table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:13px"><tr style="text-align:left;color:var(--muted)"><th>Setup</th><th>Scans</th><th>Read OK</th><th>Right (labelled)</th><th>Bars seen</th><th>Thin/wide</th></tr>';
+  for (const [k, a] of groups){
+    const ms = a.map(scanMetrics), lab = a.filter(s => s.truth), right = lab.filter(s => s.ok && s.ch === s.truth).length;
+    const r = med(ms.map(m => m && m.ratio)), b = med(ms.map(m => m && m.bars));
+    const col = r === null ? "var(--muted)" : r >= 0.35 ? "var(--ok)" : r >= 0.2 ? "var(--warn)" : "var(--bad)";
+    h += '<tr style="border-top:1px solid var(--line)"><td>' + k.replace(/</g, "&lt;") + '</td><td>' + a.length + '</td><td>' + a.filter(s => s.ok).length + '/' + a.length +
+         '</td><td>' + (lab.length ? right + '/' + lab.length : '-') + '</td><td>' + (b ?? '-') + '/15</td><td style="color:' + col + ';font-weight:700">' + (r === null ? '-' : r.toFixed(2)) + '</td></tr>';
+  }
+  $("sl_sum").innerHTML = h + '</table>';
+}
+try { $("sl_setup").value = store.get("se14.sl_setup", ""); } catch(e){}
+$("sl_setup").oninput = () => store.set("se14.sl_setup", $("sl_setup").value);
+
+function renderScans(){
+  const L = $("sl_list"); L.innerHTML = "";
+  renderSummary();
+  const lab = scans.filter(s => s.truth).length, right = scans.filter(s => s.truth && s.ok && s.ch === s.truth).length;
+  set("sl_n", scans.length ? scans.length + " scans, " + scans.filter(s => s.ok).length + " read by the robot" +
+      (lab ? "; labelled " + lab + ", robot right on " + right : "") : "no scans yet");
+  scans.slice(0, 30).forEach(sc => {
+    const d = document.createElement("div");
+    d.className = "scan " + (sc.ok ? "ok" : "bad");
+    const res = sc.ok ? "read '" + sc.ch + "'" + (sc.part ? " (start * + letter only)" : " (whole barcode)") : "FAILED: " + (BCWHY[sc.why] || ("reason " + sc.why));
+    d.innerHTML = '<div class="top"><span class="age">' + new Date(sc.at).toLocaleTimeString() + '</span>' +
+      '<span class="res ' + (sc.ok ? "ok" : "bad") + '"></span><span class="age">' + sc.w.length + ' bars/gaps</span>' +
+      '<label class="age">really printed: <input maxlength="1" placeholder="?"></label><span class="age" id="sls_' + sc.key + '"></span></div>' +
+      '<canvas id="slc_' + sc.key + '"></canvas><div class="hint" style="margin-top:4px"></div>';
+    d.querySelector(".res").textContent = res;
+    d.querySelector(".hint").textContent = (sc.setup ? "setup: " + sc.setup + "  ·  " : "") + metricText(scanMetrics(sc)) + "\n" + scanWidths(sc);
+    d.querySelector(".hint").style.whiteSpace = "pre-line";
+    d.appendChild(barPic(sc.w));
+    const inp = d.querySelector("input"); inp.value = sc.truth;
+    const mark = () => { inp.className = sc.truth ? ((sc.ok && sc.ch === sc.truth) ? "right" : "wrong") : ""; };
+    mark();
+    inp.oninput = () => { sc.truth = inp.value.toUpperCase().trim(); inp.value = sc.truth; mark(); scanSave();
+      const lab2 = scans.filter(s => s.truth).length, r2 = scans.filter(s => s.truth && s.ok && s.ch === s.truth).length;
+      set("sl_n", scans.length + " scans, " + scans.filter(s => s.ok).length + " read by the robot; labelled " + lab2 + ", robot right on " + r2); renderSummary(); };
+    L.appendChild(d);
+    drawScan(sc); scanStatus(sc);
+  });
+}
+$("sl_dl").onclick = () => {
+  if (!scans.length){ set("sl_n", "nothing to download yet"); return; }
+  const out = { saved: new Date().toISOString(), note: "s = left sensor every 5 ms, 0..100 dark %, +128 = counted as a bar, -1 = not received; w = bar/gap widths in 0.1 mm",
+                scans: scans.slice().reverse().map(s => ({ at: s.at, setup: s.setup || "", metrics: scanMetrics(s), robot_id: s.id, robot_ok: s.ok, robot_char: s.ch, really: s.truth,
+                  partial: s.part, fail_reason: s.ok ? "" : (BCWHY[s.why] || s.why), w_mm10: s.w, s: s.s })) };
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: "application/json" }));
+  a.download = "se14_scans_" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".json";
+  document.body.appendChild(a); a.click(); a.remove();
+  set("sl_n", "saved " + scans.length + " scans to your Downloads folder");
+};
+$("sl_clear").onclick = () => { if (!confirmClear()) return; scans = []; scanById.clear(); store.set("se14.scans", "[]"); renderScans(); };
+let clearArmed = 0;
+function confirmClear(){ if (Date.now() - clearArmed < 3000) return true; clearArmed = Date.now(); set("sl_n", "press Clear log again within 3 s to delete all scans"); return false; }
+window.addEventListener("resize", () => scans.slice(0, 30).forEach(drawScan));
+renderScans();
+
+
+/* ------------------------------------------------------------------ obstacle scan log (se14/robot/oscan, v24) */
+/* {"t","ver","id","att","a":[deg],"d":[mm,0=none],"cl","ca","w","xl","xr","cL","cR","act","side","lat","fwd","res","gdeg","g":[mm]} */
+const OACT = ["continue", "stop", "go round LEFT", "go round RIGHT", "back up + rescan"];
+const ORES = ["in progress…", "done, line found again", "PAUSED: too close while passing", "paused", "FAULT", "test scan - robot did not move"];
+const ROBOT_W = 150, ROBOT_L = 180;
+let oscans = [];
+try { oscans = JSON.parse(store.get("se14.oscans", "[]")) || []; } catch(e){ oscans = []; }
+const oscanById = new Map();
+let olSaveT = null;
+function olSave(){ clearTimeout(olSaveT); olSaveT = setTimeout(() => store.set("se14.oscans", JSON.stringify(oscans)), 500); }
+function onOscan(j){
+  let o = oscanById.get(j.id);
+  if (!o || o.t_robot > j.t + 60000){
+    o = { key: Date.now() + "-" + j.id, at: new Date().toISOString(), real: { w: "", depth: "", dist: "", note: "" } };
+    oscanById.set(j.id, o); oscans.unshift(o); if (oscans.length > 60) oscans.pop();
+  }
+  Object.assign(o, { id: j.id, t_robot: j.t, att: j.att, a: j.a, d: j.d, cl: j.cl, ca: j.ca, w: j.w, xl: j.xl, xr: j.xr,
+                     cL: j.cL, cR: j.cR, act: j.act, side: j.side, lat: j.lat, fwd: j.fwd, res: j.res, gdeg: j.gdeg, g: j.g });
+  renderOscans(); olSave();
+}
+const sinD = d => Math.sin(d * Math.PI / 180), cosD = d => Math.cos(d * Math.PI / 180);
+function drawOscan(o){
+  const c = document.getElementById("olc_" + o.key); if (!c) return;
+  const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1; if (!r.width) return;
+  c.width = r.width * dpr; c.height = r.height * dpr;
+  const g = c.getContext("2d"); g.scale(dpr, dpr);
+  const css = getComputedStyle(document.documentElement), col = k => css.getPropertyValue(k).trim();
+  const W = r.width, H = r.height;
+  /* world: x = lateral mm (+ = LEFT), y = forward mm from the sensor; view -350..350 x -230..620 */
+  const span = 700, s = Math.min(W / span, H / 850), ox = W / 2, oy = H - 230 * s;
+  const X = x => ox - x * s, Y = y => oy - y * s;
+  g.strokeStyle = col("--line"); g.lineWidth = 1; g.font = "10px system-ui"; g.fillStyle = col("--muted");
+  for (let y = 0; y <= 600; y += 100){ g.beginPath(); g.moveTo(0, Y(y)); g.lineTo(W, Y(y)); g.stroke(); g.fillText(y + " mm", 3, Y(y) - 2); }
+  g.fillText("left", 4, H - 4); g.fillText("right", W - 30, H - 4);
+  /* robot at the start (sensor at its front centre) */
+  g.fillStyle = col("--idlebg"); g.strokeStyle = col("--idle");
+  g.fillRect(X(ROBOT_W / 2), Y(0), ROBOT_W * s, ROBOT_L * s); g.strokeRect(X(ROBOT_W / 2), Y(0), ROBOT_W * s, ROBOT_L * s);
+  /* planned path: centreline, then the robot's width as a band */
+  if (o.side){
+    const sx = o.side * o.lat, pts = [[0, -ROBOT_L / 2], [sx, -ROBOT_L / 2], [sx, -ROBOT_L / 2 + o.fwd], [0, -ROBOT_L / 2 + o.fwd]];
+    g.strokeStyle = col("--accent"); g.globalAlpha = 0.18; g.lineWidth = ROBOT_W * s; g.lineJoin = "round";
+    g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke();
+    g.globalAlpha = 1; g.lineWidth = 2; g.setLineDash([6, 4]);
+    g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke(); g.setLineDash([]);
+  }
+  /* box the robot worked out: face at the closest point's forward distance, depth = width clamped 100..150 */
+  if (o.cl){
+    const fc = o.cl * cosD(o.ca - 90), depth = Math.min(150, Math.max(100, o.w));
+    g.strokeStyle = col("--r"); g.lineWidth = 2; g.fillStyle = col("--r"); g.globalAlpha = 0.15;
+    g.fillRect(X(o.xl), Y(fc + depth), (o.xl - o.xr) * s, depth * s); g.globalAlpha = 1;
+    g.strokeRect(X(o.xl), Y(fc + depth), (o.xl - o.xr) * s, depth * s);
+  }
+  /* real box, if typed in (centred on the robot's line at the typed distance) */
+  const rw = parseFloat(o.real.w), rd = parseFloat(o.real.depth), rdist = parseFloat(o.real.dist);
+  if (rw > 0 && rdist > 0){
+    g.strokeStyle = col("--ok"); g.lineWidth = 2; g.setLineDash([3, 3]);
+    g.strokeRect(X(rw / 2), Y(rdist + (rd > 0 ? rd : rw)), rw * s, (rd > 0 ? rd : rw) * s); g.setLineDash([]);
+  }
+  /* readings */
+  (o.a || []).forEach((a, i) => {
+    const d = o.d[i]; const dd = d || 520;
+    const x = dd * sinD(a - 90), y = dd * cosD(a - 90);
+    g.strokeStyle = col("--muted"); g.globalAlpha = 0.35; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(x), Y(y)); g.stroke(); g.globalAlpha = 1;
+    g.fillStyle = d ? col("--ink") : col("--muted");
+    g.beginPath(); g.arc(X(x), Y(y), d ? 3.5 : 2, 0, 7); g.fill();
+  });
+}
+function renderOscans(){
+  const L = $("ol_list"); L.innerHTML = "";
+  set("ol_n", oscans.length ? oscans.length + " scans" : "no scans yet");
+  oscans.slice(0, 15).forEach(o => {
+    const d = document.createElement("div"); d.className = "oscan";
+    const gd = (o.g || []).filter(x => x > 0), gmin = gd.length ? Math.min(...gd) : 0;
+    d.innerHTML = '<canvas id="olc_' + o.key + '"></canvas><div>' +
+      '<div class="res"></div><div class="age">' + new Date(o.at).toLocaleTimeString() + (o.att ? "  (rescan " + o.att + ")" : "") + '</div>' +
+      '<div class="kv" style="margin-top:6px">' +
+      '<div>Closest</div><div>' + (o.cl ? o.cl + " mm at " + (o.ca - 90 > 0 ? (o.ca - 90) + "° left" : o.ca - 90 < 0 ? (90 - o.ca) + "° right" : "straight ahead") : "nothing") + '</div>' +
+      '<div>Width (robot)</div><div>' + (o.cl ? o.w + " mm  (left edge " + o.xl + ", right edge " + o.xr + ")" : "-") + '</div>' +
+      '<div>Free left / right</div><div>' + (o.cl ? o.cL + " / " + o.cR + " mm" : "-") + '</div>' +
+      '<div>Plan</div><div>' + (o.side ? "sideways " + o.lat + " mm, forward " + o.fwd + " mm" : "-") + '</div>' +
+      '<div>Side guard</div><div>' + (gd.length ? gd.length + " pings, nearest " + gmin + " mm" : (o.g && o.g.length ? "no echo" : "-")) + '</div>' +
+      '<div>Readings</div><div class="age">' + (o.a || []).map((a, i) => a + "°:" + (o.d[i] || "-")).join("  ") + '</div>' +
+      '</div><div class="scanin" style="margin-top:8px">' +
+      '<label>Real width (mm)<input data-k="w"></label><label>Real depth (mm)<input data-k="depth"></label>' +
+      '<label>Distance when stopped (mm)<input data-k="dist"></label><label>What happened<input data-k="note" style="width:180px" placeholder="e.g. hit the left corner"></label></div></div>';
+    d.querySelector(".res").textContent = (OACT[o.act] || ("action " + o.act)) + ((o.side || o.res === 5) ? " - " + (ORES[o.res] || o.res) : "");
+    d.querySelectorAll("input[data-k]").forEach(inp => { inp.value = o.real[inp.dataset.k] || "";
+      inp.oninput = () => { o.real[inp.dataset.k] = inp.value.trim(); olSave(); drawOscan(o); }; });
+    L.appendChild(d); drawOscan(o);
+  });
+}
+$("ol_dl").onclick = () => {
+  if (!oscans.length){ set("ol_n", "nothing to download yet"); return; }
+  const out = { saved: new Date().toISOString(), note: "a = servo deg (90 ahead, >90 left), d = mm (0 none), cl/ca closest, w width, xl/xr edge lateral mm (+left), cL/cR free space, act 0 cont 1 stop 2 left 3 right 4 reverse, side +1 left -1 right, lat/fwd planned mm, res 1 done 2 too close 3 paused 4 fault, g = side-guard pings mm at gdeg, real = typed by you",
+                scans: oscans.slice().reverse().map(o => { const c = Object.assign({}, o); delete c.key; return c; }) };
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: "application/json" }));
+  a.download = "se14_obstacles_" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".json";
+  document.body.appendChild(a); a.click(); a.remove();
+  set("ol_n", "saved " + oscans.length + " scans to your Downloads folder");
+};
+$("ol_go").onclick = () => {
+  if (!client){ set("ol_n", "Connect first."); return; }
+  seq++; client.publish("se14/robot/cmd", JSON.stringify({ cmd: "oscan", seq }));
+  set("ol_n", "scan requested… (takes 2-5 s)");
+};
+$("ob_go").onclick = () => {
+  if (!client){ set("ol_n", "Connect first."); return; }
+  seq++; client.publish("se14/robot/cmd", JSON.stringify({ cmd: "obypass", line: parseInt($("ob_line").value, 10), seq }));
+  set("ol_n", "scan + go round requested…");
+};
+let olClearArmed = 0;
+$("ol_clear").onclick = () => {
+  if (Date.now() - olClearArmed > 3000){ olClearArmed = Date.now(); set("ol_n", "press Clear log again within 3 s to delete all obstacle scans"); return; }
+  oscans = []; oscanById.clear(); store.set("se14.oscans", "[]"); renderOscans();
+};
+window.addEventListener("resize", () => oscans.slice(0, 15).forEach(drawOscan));
+renderOscans();
+
+
+/* ------------------------------------------------------------------ IR calibration (v25) */
+let calNow = null, calSaved = null, calLastSend = 0, calSweeping = false, calSweepAt = 0;
+let calRobotT = null, calBootDone = false;   /* robot clock went backwards = it restarted */
+try { calSaved = JSON.parse(store.get("se14.ircal", "null")); } catch(e){ calSaved = null; }
+$("cal_auto").checked = store.get("se14.ircal_auto", "1") === "1";
+$("cal_auto").onchange = () => store.set("se14.ircal_auto", $("cal_auto").checked ? "1" : "0");
+function calRows(v){
+  if (!v || v.length !== 6) return '<div>-</div><div>none</div>';
+  return ["L", "C", "R"].map((n, i) => '<div>' + n + '</div><div>' + v[2*i] + " … " + v[2*i+1] + '  (range ' + (v[2*i+1] - v[2*i]) + ')</div>').join("");
+}
+function calShowSaved(){ $("cal_saved").innerHTML = calSaved ? calRows(calSaved.v) + '<div>saved</div><div>' + new Date(calSaved.at).toLocaleString() + '</div>' : '<div>-</div><div>none saved</div>'; }
+calShowSaved();
+function calHex(v){ return v.map(x => Math.max(0, Math.min(4095, x)).toString(16).padStart(3, "0")).join(""); }
+function calSend(v){
+  if (!client) return false;
+  seq++; client.publish("se14/robot/cmd", JSON.stringify({ cmd: "ircal", c: calHex(v), seq }));
+  calLastSend = Date.now(); return true;
+}
+function calTelemetry(t){
+  const ok = t.ir_cal && Array.isArray(t.ircal) && t.ircal.length === 6;
+  if (typeof t.t === "number"){ if (calRobotT !== null && t.t + 2000 < calRobotT) calBootDone = false; calRobotT = t.t; }
+  /* 2026-11-22: after a power cycle the robot can calibrate ITSELF from whatever it saw while being
+     put down (e.g. lifted -> black 4000+) before this page sends the saved values. So once per robot
+     start-up, replace a calibration that differs from the saved one (never while RUNNING, never
+     during a sweep you asked for). */
+  if (ok && !calBootDone && !calSweeping && calSaved && $("cal_auto").checked && t.state !== "RUNNING"){
+    calBootDone = true;
+    if (!calSaved.v.every((x, i) => x === t.ircal[i]) && calSend(calSaved.v)){
+      set("cal_msg", "The robot calibrated itself differently after starting - sent the saved calibration instead (" + new Date().toLocaleTimeString() + ").");
+      logLine("Saved IR calibration sent (replaced the start-up one)", "ok");
+    }
+  }
+  if (ok){
+    if (calSweeping && Date.now() - calSweepAt < 2000) return;   /* robot has not started the new sweep yet */
+    calNow = t.ircal; calSweeping = false;
+    $("cal_now").innerHTML = calRows(calNow);
+    const minRange = Math.min(calNow[1] - calNow[0], calNow[3] - calNow[2], calNow[5] - calNow[4]);
+    const same = calSaved && calSaved.v.every((x, i) => x === calNow[i]);
+    const maxB = Math.max(calNow[1], calNow[3], calNow[5]);
+    /* 2026-11-22: black tape reads ~3300-3400; ~4000+ means a sensor saw NO surface (robot lifted or
+       over the edge) during the sweep -> every real bar then looks lighter than it is */
+    const bad = minRange < 1500 ? "weak - sweep over black tape again" : (maxB >= 3800 ? "black too high - robot lifted / over an edge during the sweep? sweep again on the track" : "");
+    $("cal_q").textContent = (bad || "good") + (same ? " (= saved)" : "");
+    $("cal_q").style.color = bad ? "var(--warn)" : "var(--ok)";
+  } else {
+    $("cal_now").innerHTML = '<div>-</div><div>' + (calSweeping ? "sweeping… slide all three sensors over black and white" : "not calibrated - waiting") + '</div>';
+    $("cal_q").textContent = "";
+    /* start-up: send the saved calibration (not during a sweep the user asked for) */
+    if (!calSweeping && calSaved && $("cal_auto").checked && t.state !== "RUNNING" && Date.now() - calLastSend > 3000){
+      calBootDone = true;
+      if (calSend(calSaved.v)) { set("cal_msg", "Sent the saved calibration to the robot (" + new Date().toLocaleTimeString() + ")."); logLine("Saved IR calibration sent", "ok"); }
+    }
+  }
+}
+$("cal_save").onclick = () => {
+  if (!calNow){ set("cal_msg", "The robot is not calibrated yet - do the start-up sweep first."); return; }
+  calSaved = { v: calNow.slice(), at: new Date().toISOString() }; calBootDone = true;
+  store.set("se14.ircal", JSON.stringify(calSaved)); calShowSaved();
+  set("cal_msg", "Saved. It will be sent automatically whenever the robot starts up (while this page is open).");
+};
+$("cal_redo").onclick = () => {
+  if (!client){ set("cal_msg", "Connect first."); return; }
+  calSweeping = true; calSweepAt = Date.now(); calBootDone = true;
+  seq++; client.publish("se14/robot/cmd", JSON.stringify({ cmd: "ircal", c: "sweep", seq }));
+  set("cal_msg", "Sweeping for 10 s: slide the robot left and right so ALL THREE sensors pass over black tape and white. Then press Save this calibration if it says good.");
+};
 
 /* ------------------------------------------------------------------ connection */
 function pill(id, text, cls){ $(id).textContent = text; $(id).className = "pill " + (cls || ""); }
@@ -657,6 +1059,166 @@ $("sendmap").onclick = () => {
   client.publish("se14/robot/cmd", JSON.stringify({ cmd: "map", m: m, seq }));
   set("cmdres", "Sent mapping F " + m[0] + " U " + m[1] + " L " + m[2] + " R " + m[3] + " (seq " + seq + ")");
 };
+
+/* ------------------------------------------------------------------ hump test log (se14/robot/hscan, v27) */
+/* header {"t","id","kind":1 hump/2 ramp/3 asked,"peak","max","humps","n","wb","tw","side"}, then {"id","off","d":hex} chunks:
+   9 bytes per 20 ms sample: pitch 0.1 deg, probe height 0.1 mm, one-side height 0.1 mm (+ left wheel up) (int16 each),
+   distance 0.5 mm (uint16), state (u8: bits 0-1 both-wheel state, bit 2 one-side hump) */
+const HKIND = ["?", "hump detected", "rejected as a ramp (kept rising)", "captured from the dashboard"];
+const HSTATE = ["flat", "climbing", "on top", "coming down"];
+let humps = [];
+try { humps = JSON.parse(store.get("se14.humps", "[]")) || []; } catch(e){ humps = []; }
+const humpById = new Map();
+let huSaveT = null;
+function huSave(){ clearTimeout(huSaveT); huSaveT = setTimeout(() => { try { localStorage.setItem("se14.humps", JSON.stringify(humps)); }
+  catch(e){ humps = humps.slice(0, 15); store.set("se14.humps", JSON.stringify(humps)); } }, 500); }
+try { $("hu_real").value = store.get("se14.hu_real", ""); $("hu_d").value = store.get("se14.hu_d", "500"); $("hu_v").value = store.get("se14.hu_v", "60"); } catch(e){}
+$("hu_real").oninput = () => store.set("se14.hu_real", $("hu_real").value);
+function onHscan(j){
+  if (j.kind !== undefined){
+    let h = humpById.get(j.id);
+    if (!h || h.t_robot > j.t + 60000 || h.n !== j.n){
+      h = { key: Date.now() + "-" + j.id, at: new Date().toISOString(), real: $("hu_real").value.trim(), note: "",
+            drive: (lastHumpDrive && Date.now() - lastHumpDrive.at < 30000) ? { d: lastHumpDrive.d, v: lastHumpDrive.v } : null, s: [] };
+      humpById.set(j.id, h); humps.unshift(h); if (humps.length > 40) humps.pop();
+    }
+    Object.assign(h, { id: j.id, t_robot: j.t, kind: j.kind, peak: j.peak, max: j.max, humps: j.humps, n: j.n, wb: j.wb, tw: j.tw, side: j.side || 0, fw: j.fw || 0 });
+    h.s = new Array(j.n).fill(null);
+    renderHumps(); return;
+  }
+  const h = humpById.get(j.id); if (!h || !j.d) return;
+  const b = j.d, i16 = (k) => { let v = parseInt(b.substr(k, 4), 16); return v >= 32768 ? v - 65536 : v; };
+  if (h.tw === undefined){   /* robot still on the v27 firmware: 7 bytes per sample, no one-side height */
+    for (let k = 0, i = j.off; k + 14 <= b.length && i < h.n; k += 14, i++)
+      h.s[i] = [i16(k) / 10, i16(k + 4) / 10, parseInt(b.substr(k + 8, 4), 16) / 2, parseInt(b.substr(k + 12, 2), 16), 0];
+  } else {
+    for (let k = 0, i = j.off; k + 18 <= b.length && i < h.n; k += 18, i++)       /* [pitch, height, distance, state, one-side height] */
+      h.s[i] = [i16(k) / 10, i16(k + 4) / 10, parseInt(b.substr(k + 12, 4), 16) / 2, parseInt(b.substr(k + 16, 2), 16), i16(k + 8) / 10];
+  }
+  /* redraw as pieces arrive (a missing piece shows as a gap, not "receiving…" for ever) */
+  clearTimeout(h._t); h._t = setTimeout(() => { renderHumps(); huSave(); }, 300);
+}
+function humpStats(h){
+  const s = (h.s || []).filter(x => x); if (!s.length) return null;
+  const med = a => { a = a.slice().sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; };
+  const rest = med(s.slice(0, Math.min(25, s.length)).map(x => x[0]));
+  let pmax = -1e9, hmax = -1e9, smax = 0, sside = 0;
+  s.forEach(x => { pmax = Math.max(pmax, x[0]); hmax = Math.max(hmax, x[1]); const v = x[4] || 0; if (Math.abs(v) > smax){ smax = Math.abs(v); sside = Math.sign(v); } });
+  const wb = h.wb || 80, tilt = wb * Math.sin((pmax - rest) * Math.PI / 180);
+  return { rest, pmax, hmax, smax, sside, tilt, dist: s[s.length - 1][2] };
+}
+function humpVerdict(h){
+  const real = parseFloat(h.real);
+  if (h.kind !== 1) return { cls: "bad", txt: h.kind === 2 ? "NOT reported: rejected as a ramp" : "captured (no hump reported)" };
+  const how = h.side > 0 ? " (LEFT wheel only)" : h.side < 0 ? " (RIGHT wheel only)" : " (both wheels)";
+  if (!(real > 0)) return { cls: "", txt: "robot: " + h.peak + " mm high" + how + " - type the real height to compare" };
+  const e = h.peak - real, pc = Math.abs(e) / real * 100;
+  return { cls: pc <= 10 ? "ok" : pc <= 25 ? "warn" : "bad", txt: "robot: " + h.peak + " mm" + how + ", real " + real + " mm, error " + (e > 0 ? "+" : "") + e.toFixed(0) + " mm (" + pc.toFixed(0) + " %)" };
+}
+function drawHump(h){
+  const c = document.getElementById("huc_" + h.key); if (!c) return;
+  const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1; if (!r.width) return;
+  c.width = r.width * dpr; c.height = r.height * dpr;
+  const g = c.getContext("2d"); g.scale(dpr, dpr);
+  const css = getComputedStyle(document.documentElement), col = k => css.getPropertyValue(k).trim();
+  const W = r.width, H = r.height, L = 40, R = 40, T = 10, B = 22;
+  const s = (h.s || []).filter(x => x); if (s.length < 2) { g.fillStyle = col("--muted"); g.font = "12px system-ui"; g.fillText("receiving… (" + s.length + " of " + (h.n || "?") + " samples)", 10, 20); return; }
+  if (s.length < h.n){ g.fillStyle = col("--warn"); g.font = "11px system-ui"; g.fillText("only " + s.length + " of " + h.n + " samples arrived", W - R - 190, T + 12); }
+  const real = parseFloat(h.real) || 0;
+  let hmax = Math.max(10, real, ...s.map(x => x[1]), ...s.map(x => Math.abs(x[4] || 0))) * 1.15, hmin = Math.min(0, ...s.map(x => x[1])) - 2;
+  let pmax = Math.max(5, ...s.map(x => Math.abs(x[0]))) * 1.15;
+  const t0 = 0, t1 = s.length - 1;
+  const X = i => L + (W - L - R) * (i - t0) / (t1 - t0 || 1);
+  const Yh = v => T + (H - T - B) * (1 - (v - hmin) / (hmax - hmin));
+  const Yp = v => T + (H - T - B) * (0.5 - v / (2 * pmax));
+  /* state bands */
+  const bandCol = ["", "--warnbg", "--okbg", "--infobg"];
+  s.forEach((x, i) => { if (i >= s.length - 1) return; const st = x[3] & 3, one = (x[3] & 4) !== 0;
+    if (st > 0 || one){ g.fillStyle = col(st ? bandCol[st] : "--badbg"); g.fillRect(X(i), T, X(i + 1) - X(i) + 0.5, H - T - B); } });
+  /* grid + axes */
+  g.strokeStyle = col("--line"); g.lineWidth = 1; g.font = "10px system-ui"; g.fillStyle = col("--muted");
+  const step = hmax > 60 ? 20 : hmax > 25 ? 10 : 5;
+  for (let v = 0; v <= hmax; v += step){ g.beginPath(); g.moveTo(L, Yh(v)); g.lineTo(W - R, Yh(v)); g.stroke(); g.fillText(v + " mm", 2, Yh(v) + 3); }
+  g.fillStyle = col("--r"); g.fillText("+" + pmax.toFixed(0) + "°", W - R + 3, Yp(pmax) + 8); g.fillText("0°", W - R + 3, Yp(0) + 3); g.fillText("-" + pmax.toFixed(0) + "°", W - R + 3, Yp(-pmax));
+  g.fillStyle = col("--muted");
+  for (let i = 0; i <= t1; i += 50) g.fillText((i * 0.02).toFixed(0) + " s / " + s[i][2].toFixed(0) + " mm", X(i) + 2, H - 6);
+  /* start threshold, real height, reported peak */
+  const hl = (v, k, dash, label, right) => { g.strokeStyle = col(k); g.setLineDash(dash); g.lineWidth = 1.5; g.beginPath(); g.moveTo(L, Yh(v)); g.lineTo(W - R, Yh(v)); g.stroke(); g.setLineDash([]); g.fillStyle = col(k); g.fillText(label, right ? W - R - g.measureText(label).width - 4 : L + 4, Yh(v) - 3); };
+  hl(8, "--muted", [2, 3], "start 8 mm");
+  if (real > 0) hl(real, "--ok", [6, 4], "real " + real + " mm");
+  if (h.kind === 1) hl(h.peak, "--accent", [3, 3], "reported " + h.peak + " mm", true);
+  /* pitch (orange) and probe height (blue) */
+  g.lineWidth = 1.5; g.strokeStyle = col("--r"); g.beginPath(); s.forEach((x, i) => i ? g.lineTo(X(i), Yp(x[0])) : g.moveTo(X(i), Yp(x[0]))); g.stroke();
+  g.lineWidth = 2; g.strokeStyle = col("--l"); g.beginPath(); s.forEach((x, i) => i ? g.lineTo(X(i), Yh(x[1])) : g.moveTo(X(i), Yh(x[1]))); g.stroke();
+  /* one-side height (purple): height of the lifted wheel, either side */
+  g.lineWidth = 2; g.strokeStyle = "#9b59b6"; g.beginPath(); s.forEach((x, i) => { const v = Math.abs(x[4] || 0); i ? g.lineTo(X(i), Yh(v)) : g.moveTo(X(i), Yh(v)); }); g.stroke();
+}
+function renderHumpSummary(){
+  const groups = new Map();
+  humps.forEach(h => { const k = (h.real ? h.real + " mm" : "(real height not typed)") + (h.drive ? ", " + h.drive.v + " mm/s" : ""); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(h); });
+  if (!groups.size){ $("hu_sum").innerHTML = ""; return; }
+  let t = '<table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:13px"><tr style="text-align:left;color:var(--muted)"><th>Real height, speed</th><th>Runs</th><th>Reported</th><th>Robot said (mm)</th><th>Average</th><th>Error</th></tr>';
+  for (const [k, a] of groups){
+    const rep = a.filter(h => h.kind === 1), v = rep.map(h => h.peak), real = parseFloat(a[0].real);
+    const avg = v.length ? v.reduce((x, y) => x + y, 0) / v.length : null, err = (avg !== null && real > 0) ? avg - real : null;
+    const pc = err !== null ? Math.abs(err) / real * 100 : null, c = pc === null ? "var(--muted)" : pc <= 10 ? "var(--ok)" : pc <= 25 ? "var(--warn)" : "var(--bad)";
+    t += '<tr style="border-top:1px solid var(--line)"><td>' + k.replace(/</g, "&lt;") + '</td><td>' + a.length + '</td><td>' + rep.length + '/' + a.length + '</td><td>' + (v.length ? v.join(", ") : "-") +
+         '</td><td>' + (avg === null ? "-" : avg.toFixed(1)) + '</td><td style="color:' + c + ';font-weight:700">' + (err === null ? "-" : (err > 0 ? "+" : "") + err.toFixed(1) + " mm (" + pc.toFixed(0) + " %)") + '</td></tr>';
+  }
+  $("hu_sum").innerHTML = t + '</table><div class="hint">Green = within 10 %, orange = within 25 %. "Reported" counts runs where the robot said "hump" (a missed hump only shows up if you pressed Capture).</div>';
+}
+function renderHumps(){
+  const Lst = $("hu_list"); Lst.innerHTML = "";
+  renderHumpSummary();
+  set("hu_n", humps.length ? humps.length + " runs, " + humps.filter(h => h.kind === 1).length + " humps reported" : "no humps yet");
+  humps.slice(0, 15).forEach(h => {
+    const st = humpStats(h), v = humpVerdict(h), d = document.createElement("div"); d.className = "hump";
+    const oldFw = !h.n ? '' : (h.tw === undefined) ? '<span class="age" style="color:var(--warn)">old robot firmware (no one-side detection): rebuild + flash</span>'
+                : !h.fw ? '<span class="age" style="color:var(--warn)">robot NOT on the latest firmware (side + height fix): rebuild + flash</span>' : '';
+    d.innerHTML = '<div class="top"><span class="age">' + new Date(h.at).toLocaleTimeString() + '</span><span class="res ' + v.cls + '"></span>' +
+      '<span class="age">' + HKIND[h.kind] + (h.drive ? ", drive " + h.drive.d + " mm at " + h.drive.v + " mm/s" : "") + '</span>' +
+      oldFw + '<label class="age">real height (mm) <input data-k="real"></label><label class="age">note <input data-k="note" style="width:160px" placeholder="e.g. hit it at an angle"></label></div>' +
+      '<canvas id="huc_' + h.key + '"></canvas>' +
+      (st ? '<div class="age" style="margin-top:4px">One-wheel height (purple) up to ' + st.smax.toFixed(1) + ' mm' + (st.smax >= 8 ? (st.sside > 0 ? ' (left wheel)' : ' (right wheel)') : '') + '. Tilt at rest ' + st.rest.toFixed(1) + '° (should be ≈ 0), highest tilt ' + st.pmax.toFixed(1) + '° → ' + (h.wb || 80) + ' mm wheelbase × sin(tilt) = ' + st.tilt.toFixed(0) +
+        ' mm; highest worked-out height ' + st.hmax.toFixed(1) + ' mm; driven ' + st.dist.toFixed(0) + ' mm. Shading: <span style="background:var(--warnbg)">climbing</span> <span style="background:var(--okbg)">on top</span> <span style="background:var(--infobg)">coming down</span> <span style="background:var(--badbg)">one wheel up</span></div>' : '');
+    d.querySelector(".res").textContent = v.txt;
+    d.querySelectorAll("input[data-k]").forEach(inp => { inp.value = h[inp.dataset.k] || "";
+      inp.oninput = () => { h[inp.dataset.k] = inp.value.trim(); huSave(); drawHump(h); const vv = humpVerdict(h), e = d.querySelector(".res"); e.textContent = vv.txt; e.className = "res " + vv.cls; renderHumpSummary(); }; });
+    Lst.appendChild(d); drawHump(h);
+  });
+}
+let lastHumpDrive = null;
+$("hu_go").onclick = () => {
+  const dd = parseInt($("hu_d").value, 10), v = parseInt($("hu_v").value, 10);
+  if (!(dd >= 50 && dd <= 800 && v >= 20 && v <= 150)){ set("hu_n", "distance 50–800 mm, speed 20–150 mm/s"); return; }
+  if (!client){ set("hu_n", "Connect first."); return; }
+  store.set("se14.hu_d", String(dd)); store.set("se14.hu_v", String(v));
+  lastHumpDrive = { d: dd, v: v, at: Date.now() };
+  seq++; client.publish("se14/robot/cmd", JSON.stringify({ cmd: "bcscan", d: dd, v: v, back: parseInt($("hu_back").value, 10), seq }));
+  set("hu_n", "driving " + dd + " mm at " + v + " mm/s… the hump appears here ~0.5 s after the robot is over it");
+};
+$("hu_cap").onclick = () => {
+  if (!client){ set("hu_n", "Connect first."); return; }
+  seq++; client.publish("se14/robot/cmd", JSON.stringify({ cmd: "htrace", seq }));
+  set("hu_n", "capture requested (last 8 s)…");
+};
+$("hu_dl").onclick = () => {
+  if (!humps.length){ set("hu_n", "nothing to download yet"); return; }
+  const out = { saved: new Date().toISOString(), note: "s = [pitch deg, worked-out height under the front mm, distance mm, state (bits 0-1: 0 flat 1 climbing 2 on top 3 coming down; bit 2 one-side hump), one-wheel height mm (+ left)] every 20 ms; peak = reported height mm (kind 1); side 0 both wheels 1 left only -1 right only; kind 1 hump 2 ramp 3 captured; wb = wheelbase mm; tw = track mm; real = typed by you",
+                humps: humps.slice().reverse().map(h => { const c = Object.assign({}, h); delete c.key; delete c._t; return c; }) };
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: "application/json" }));
+  a.download = "se14_humps_" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".json";
+  document.body.appendChild(a); a.click(); a.remove();
+  set("hu_n", "saved " + humps.length + " runs to your Downloads folder");
+};
+let huClearArmed = 0;
+$("hu_clear").onclick = () => {
+  if (Date.now() - huClearArmed > 3000){ huClearArmed = Date.now(); set("hu_n", "press Clear log again within 3 s to delete all hump runs"); return; }
+  humps = []; humpById.clear(); store.set("se14.humps", "[]"); renderHumps();
+};
+window.addEventListener("resize", () => humps.slice(0, 15).forEach(drawHump));
+renderHumps();
 
 /* barcode scan test -> {"cmd":"bcscan","d":mm,"v":mm/s,"back":0/1,"seq":N}; live wave -> {"cmd":"bcraw","v":0/1} */
 $("sc_d").value = store.get("se14.scd2", "450"); $("sc_v").value = store.get("se14.scv", "50");

@@ -46,10 +46,10 @@ static void make_widths_p(const char *mid, uint32_t narrow, int wide_x10, int ji
         const char *p = (c == 1) ? mid : PAT[0];
         for (int k = 0; k < 9; k++) {
             uint32_t base = (p[k] == '1') ? (narrow * (uint32_t)wide_x10 / 10u) : narrow;
-            if ((idx % 2) == 1) base = base * 9u / 10u;                  /* spaces print a little thinner than bars */
+            if ((idx % 2) == 1) { base = base * 9u / 10u; }                  /* spaces print a little thinner than bars */
             w[idx++] = base * (uint32_t)(100 + (jitter_pct ? rnd(-jitter_pct, jitter_pct) : 0)) / 100u;
         }
-        if (c < 2) w[idx++] = narrow * 9u / 10u;                          /* narrow gap between characters */
+        if (c < 2) { w[idx++] = narrow * 9u / 10u; }                          /* narrow gap between characters */
     }
 }
 
@@ -61,7 +61,7 @@ static void make_widths(int x, uint32_t narrow, int wide_x10, int jitter_pct, ui
 
 static void reverse29(const uint32_t *a, uint32_t *b)
 {
-    for (int i = 0; i < S3_BC_ELEMENTS; i++) b[i] = a[S3_BC_ELEMENTS - 1 - i];
+    for (int i = 0; i < S3_BC_ELEMENTS; i++) { b[i] = a[S3_BC_ELEMENTS - 1 - i]; }
 }
 
 /* ---------------------------------------------------------------- decoder */
@@ -74,14 +74,14 @@ int s3_st_decode_fwd(void)
     for (int x = 1; x <= 4; x++) {
         for (int t = 0; t < 50; t++) {
             make_widths(x, 100, 30, 15, w);
-            if (s3_decode(w, S3_BC_ELEMENTS, &ch, &cmd) != S3_DEC_OK) ok = 0;
-            else if ((ch != 'A' + x - 1) || ((int)cmd != x - 1))      ok = 0;
+            if (s3_decode(w, S3_BC_ELEMENTS, &ch, &cmd) != S3_DEC_OK) { ok = 0; }
+            else if ((ch != 'A' + x - 1) || ((int)cmd != x - 1)) {      ok = 0; }
         }
     }
     for (int i = 0; i < N_ALL39; i++) {                  /* 2026-11-11: every character, A-Z and the rest */
         for (int t = 0; t < 10; t++) {
             make_widths_p(ALL39[i].p, 100, 30, 15, w);
-            if ((s3_decode(w, S3_BC_ELEMENTS, &ch, &cmd) != S3_DEC_OK) || (ch != ALL39[i].ch)) ok = 0;
+            if ((s3_decode(w, S3_BC_ELEMENTS, &ch, &cmd) != S3_DEC_OK) || (ch != ALL39[i].ch)) { ok = 0; }
         }
     }
     return ok;
@@ -97,15 +97,15 @@ int s3_st_decode_rev(void)
         for (int t = 0; t < 50; t++) {
             make_widths(x, 100, 30, 15, w);
             reverse29(w, r);
-            if (s3_decode(r, S3_BC_ELEMENTS, &ch, &cmd) != S3_DEC_OK) ok = 0;
-            else if ((ch != 'A' + x - 1) || ((int)cmd != x - 1))      ok = 0;
+            if (s3_decode(r, S3_BC_ELEMENTS, &ch, &cmd) != S3_DEC_OK) { ok = 0; }
+            else if ((ch != 'A' + x - 1) || ((int)cmd != x - 1)) {      ok = 0; }
         }
     }
     for (int i = 0; i < N_ALL39; i++) {                  /* every character read backwards decodes the same */
         for (int t = 0; t < 10; t++) {
             make_widths_p(ALL39[i].p, 100, 30, 15, w);
             reverse29(w, r);
-            if ((s3_decode(r, S3_BC_ELEMENTS, &ch, &cmd) != S3_DEC_OK) || (ch != ALL39[i].ch)) ok = 0;
+            if ((s3_decode(r, S3_BC_ELEMENTS, &ch, &cmd) != S3_DEC_OK) || (ch != ALL39[i].ch)) { ok = 0; }
         }
     }
     return ok;
@@ -118,18 +118,18 @@ int s3_st_decode_reject(void)
     int ok = 1;
 
     make_widths(1, 100, 30, 0, w);
-    if (s3_decode(w, S3_BC_ELEMENTS - 1, &ch, &cmd) != S3_DEC_ERR_COUNT) ok = 0;   /* 28 elements */
+    if (s3_decode(w, S3_BC_ELEMENTS - 1, &ch, &cmd) != S3_DEC_ERR_COUNT) { ok = 0; }   /* 28 elements */
 
-    for (int i = 0; i < S3_BC_ELEMENTS; i++) w[i] = 100;                            /* nothing is wider */
-    if (s3_decode(w, S3_BC_ELEMENTS, &ch, &cmd) != S3_DEC_ERR_RATIO) ok = 0;
+    for (int i = 0; i < S3_BC_ELEMENTS; i++) { w[i] = 100; }                            /* nothing is wider */
+    if (s3_decode(w, S3_BC_ELEMENTS, &ch, &cmd) != S3_DEC_ERR_RATIO) { ok = 0; }
 
     make_widths(1, 100, 30, 0, w);                                                   /* damage a character */
     w[3] = 300; w[4] = 300;
-    if (s3_decode(w, S3_BC_ELEMENTS, &ch, &cmd) == S3_DEC_OK) ok = 0;
+    if (s3_decode(w, S3_BC_ELEMENTS, &ch, &cmd) == S3_DEC_OK) { ok = 0; }
 
     make_widths(1, 100, 30, 0, w);                                                   /* wrong gap: not narrow */
     w[9] = 300;
-    if (s3_decode(w, S3_BC_ELEMENTS, &ch, &cmd) == S3_DEC_OK) ok = 0;
+    if (s3_decode(w, S3_BC_ELEMENTS, &ch, &cmd) == S3_DEC_OK) { ok = 0; }
     return ok;
 }
 
@@ -170,29 +170,41 @@ int s3_st_line_steer(void)
     for (int i = 0; i < 20; i++) { r[0] = 200; r[1] = 3000; r[2] = 3000;
                                    s3_line_cal_feed(&l, r);
                                    r[0] = 230; s3_line_cal_feed(&l, r); r[0] = 200; r[1] = 300; r[2] = 300; s3_line_cal_feed(&l, r); }
-    if (s3_line_cal_end(&l)) ok = 0;                    /* sensor 0 only moved 30 counts: must fail */
+    if (s3_line_cal_end(&l)) { ok = 0; }                    /* sensor 0 only moved 30 counts: must fail */
 
     calibrate_ok(&l);
-    if (!l.calibrated) return 0;
+    if (!l.calibrated) { return 0; }
 
     set3(r, 0, 1000, 0);   s3_line_step(&l, r, false, &o);          /* line centred */
-    if (o.pos != 0 || o.steer != 0 || !o.centre_black || !o.any_black) ok = 0;
+    if (o.pos != 0 || o.steer != 0 || !o.centre_black || !o.any_black) { ok = 0; }
 
     set3(r, 0, 700, 500);  s3_line_step(&l, r, false, &o);          /* line towards the RIGHT sensor */
-    if (!(o.pos > 30 && o.pos < 50)) ok = 0;
+    if (!(o.pos > 30 && o.pos < 50)) { ok = 0; }
 #if S3_STEER_KP_X10 > 0
-    if (!(o.steer > 0)) ok = 0;                                      /* + = steer right (motion_types.h) */
+    if (!(o.steer > 0)) { ok = 0; }                                      /* + = steer right (motion_types.h) */
 #else
-    if (!(o.steer < 0)) ok = 0;
+    if (!(o.steer < 0)) { ok = 0; }
 #endif
 
-    set3(r, 500, 700, 0);  s3_line_step(&l, r, false, &o);          /* towards the LEFT sensor */
-    if (!(o.pos < -30 && o.pos > -50)) ok = 0;
-    if ((o.steer > 0) == (S3_STEER_KP_X10 > 0)) ok = 0;              /* opposite sign to the right case */
+#if S3_HOLD_ON_CROSS
+    {   /* 2026-11-19: centre AND right black (a cross line) holds the previous steering */
+        int8_t before;
+        set3(r, 0, 1000, 0); s3_line_step(&l, r, false, &o); before = o.steer;
+        set3(r, 0, 1000, 1000); s3_line_step(&l, r, false, &o);
+        if (o.steer != before) { ok = 0; }
+    }
+#endif
+#if S3_LEFT_IGNORE_ON_C
+    set3(r, 500, 700, 0);  s3_line_step(&l, r, false, &o);          /* centre on the line, grey under the left */
+    if (o.pos != 0) { ok = 0; }                                          /* (a barcode bar): does not steer */
+#endif
+    set3(r, 400, 500, 0);  s3_line_step(&l, r, false, &o);          /* towards the LEFT sensor (centre off) */
+    if (!(o.pos < -30 && o.pos > -50)) { ok = 0; }
+    if ((o.steer > 0) == (S3_STEER_KP_X10 > 0)) { ok = 0; }              /* opposite sign to the right case */
 
     set3(r, 0, 0, 1000);   s3_line_step(&l, r, false, &o);          /* only the right sensor: full scale */
-    if (o.pos != 100) ok = 0;
-    if (o.steer > 100 || o.steer < -100) ok = 0;                     /* limited */
+    if (o.pos != 100) { ok = 0; }
+    if (o.steer > 100 || o.steer < -100) { ok = 0; }                     /* limited */
     return ok;
 }
 
@@ -206,76 +218,76 @@ int s3_st_line_events(void)
 
     calibrate_ok(&l);
 
-    for (int i = 0; i < 10; i++) { set3(r, 0, 1000, 0); s3_line_step(&l, r, false, &o); if (o.events) ok = 0; }   /* on the line: no events */
+    for (int i = 0; i < 10; i++) { set3(r, 0, 1000, 0); s3_line_step(&l, r, false, &o); if (o.events) { ok = 0; } }   /* on the line: no events */
 
     set3(r, 0, 700, 500); s3_line_step(&l, r, false, &o);          /* a steering value to be held */
     steer_before_loss = o.steer;
 
     for (int i = 1; i <= 30; i++) {                                  /* the line disappears */
         set3(r, 0, 0, 0); s3_line_step(&l, r, false, &o);
-        if (o.events & S3_LINE_EVT_LOST) { lost++; if (first_lost_at < 0) first_lost_at = i; }
+        if (o.events & S3_LINE_EVT_LOST) { lost++; if (first_lost_at < 0) { first_lost_at = i; } }
         if (i < S3_LINE_LOST_SAMPLES) {                              /* not lost yet: steering held */
-            if (o.steer != steer_before_loss) ok = 0;
+            if (o.steer != steer_before_loss) { ok = 0; }
         } else {                                                     /* lost: full steer to the side last seen (right) */
-            if (o.steer != ((S3_STEER_KP_X10 > 0) ? 100 : -100)) ok = 0;
+            if (o.steer != ((S3_STEER_KP_X10 > 0) ? 100 : -100)) { ok = 0; }
         }
     }
-    if (lost != 1) ok = 0;
-    if (first_lost_at != S3_LINE_LOST_SAMPLES) ok = 0;               /* 8 samples x 5 ms = 40 ms < 50 ms (FR14) */
-    if (S3_LINE_LOST_SAMPLES * S3_LINE_PERIOD_MS > 50) ok = 0;
+    if (lost != 1) { ok = 0; }
+    if (first_lost_at != S3_LINE_LOST_SAMPLES) { ok = 0; }               /* 8 samples x 5 ms = 40 ms < 50 ms (FR14) */
+    if (S3_LINE_LOST_SAMPLES * S3_LINE_PERIOD_MS > 50) { ok = 0; }
 
     /* centre was the last to see it: lost -> steer to the wide-gap side */
     for (int i = 0; i < 5; i++) { set3(r, 0, 1000, 0); s3_line_step(&l, r, false, &o); }
     for (int i = 0; i < S3_LINE_LOST_SAMPLES; i++) { set3(r, 0, 0, 0); s3_line_step(&l, r, false, &o); }
-    if (!o.lost) ok = 0;
-    if ((o.steer > 0) != ((S3_WIDE_GAP_SIDE * S3_STEER_KP_X10) > 0) || (o.steer == 0)) ok = 0;
+    if (!o.lost) { ok = 0; }
+    if ((o.steer > 0) != ((S3_WIDE_GAP_SIDE * S3_STEER_KP_X10) > 0) || (o.steer == 0)) { ok = 0; }
 
     /* noise on white floor (small readings) is NOT a line: no position, no "found" */
     for (int i = 0; i < 5; i++) {
         set3(r, 0, 80, 120); s3_line_step(&l, r, false, &o);
-        if (o.events & S3_LINE_EVT_FOUND) ok = 0;
-        if (!o.lost) ok = 0;
+        if (o.events & S3_LINE_EVT_FOUND) { ok = 0; }
+        if (!o.lost) { ok = 0; }
     }
 
     for (int i = 0; i < 5; i++) {                                    /* the line returns */
         set3(r, 0, 1000, 0); s3_line_step(&l, r, false, &o);
-        if (o.events & S3_LINE_EVT_FOUND) found++;
+        if (o.events & S3_LINE_EVT_FOUND) { found++; }
     }
-    if (found != 1) ok = 0;
+    if (found != 1) { ok = 0; }
 
     /* a bend: the line crosses all three sensors diagonally after strong steering = NOT a junction */
     for (int i = 0; i < 30; i++) { set3(r, 0, 300, 1000); s3_line_step(&l, r, false, &o); }    /* far right */
-    for (int i = 0; i < 6; i++) { set3(r, 1000, 1000, 1000); s3_line_step(&l, r, false, &o); if (o.events & S3_LINE_EVT_JUNCTION) ok = 0; }
+    for (int i = 0; i < 6; i++) { set3(r, 1000, 1000, 1000); s3_line_step(&l, r, false, &o); if (o.events & S3_LINE_EVT_JUNCTION) { ok = 0; } }
 
     /* junction: all three black after going straight. 2 samples = nothing, 3rd = ONE event, no repeat */
     for (int i = 0; i < S3_JUNC_STRAIGHT_SAMPLES + 2; i++) { set3(r, 0, 1000, 0); s3_line_step(&l, r, false, &o); }
     for (int i = 1; i <= 30; i++) {
         set3(r, 1000, 1000, 1000); s3_line_step(&l, r, false, &o);
-        if (o.events & S3_LINE_EVT_JUNCTION) { junc++; if (i != S3_JUNCTION_SAMPLES) ok = 0; }
+        if (o.events & S3_LINE_EVT_JUNCTION) { junc++; if (i != S3_JUNCTION_SAMPLES) { ok = 0; } }
     }
-    if (junc != 1) ok = 0;
+    if (junc != 1) { ok = 0; }
 
     set3(r, 0, 1000, 0); s3_line_step(&l, r, false, &o);             /* leave and come back: a second junction */
     junc = 0;
-    for (int i = 0; i < 10; i++) { set3(r, 1000, 1000, 1000); s3_line_step(&l, r, false, &o); if (o.events & S3_LINE_EVT_JUNCTION) junc++; }
-    if (junc != 1) ok = 0;
+    for (int i = 0; i < 10; i++) { set3(r, 1000, 1000, 1000); s3_line_step(&l, r, false, &o); if (o.events & S3_LINE_EVT_JUNCTION) { junc++; } }
+    if (junc != 1) { ok = 0; }
 
     /* 2026-11-18: the barcode reader is busy (it starts on the cross line itself): the
        junction must STILL be seen, once (it used to be hidden -> no junction move) */
     set3(r, 0, 1000, 0); s3_line_step(&l, r, true, &o);
     junc = 0;
-    for (int i = 0; i < 10; i++) { set3(r, 1000, 1000, 1000); s3_line_step(&l, r, true, &o); if (o.events & S3_LINE_EVT_JUNCTION) junc++; }
-    if (junc != 1) ok = 0;
+    for (int i = 0; i < 10; i++) { set3(r, 1000, 1000, 1000); s3_line_step(&l, r, true, &o); if (o.events & S3_LINE_EVT_JUNCTION) { junc++; } }
+    if (junc != 1) { ok = 0; }
     /* ... but bars beside the line under the left sensor (right sensor white) are no junction,
        and while reading they do not pull the steering onto the bars */
     for (int i = 0; i < S3_JUNC_STRAIGHT_SAMPLES + 2; i++) { set3(r, 0, 1000, 0); s3_line_step(&l, r, true, &o); }
     junc = 0;
     for (int i = 0; i < 10; i++) {
         set3(r, 1000, 1000, 0); s3_line_step(&l, r, true, &o);
-        if (o.events & S3_LINE_EVT_JUNCTION) junc++;
-        if (o.pos != 0) ok = 0;
+        if (o.events & S3_LINE_EVT_JUNCTION) { junc++; }
+        if (o.pos != 0) { ok = 0; }
     }
-    if (junc != 0) ok = 0;
+    if (junc != 0) { ok = 0; }
     return ok;
 }
 
@@ -304,9 +316,9 @@ typedef struct { int cmds; int errors; int first_value; s3_bc_evtype_t first_typ
 
 static void note(st_result_t *res, const s3_bc_ev_t *ev, uint32_t now)
 {
-    if (ev->type == S3_BC_EV_NONE) return;
-    if (ev->type == S3_BC_EV_CMD)   res->cmds++;
-    if (ev->type == S3_BC_EV_ERROR) res->errors++;
+    if (ev->type == S3_BC_EV_NONE) { return; }
+    if (ev->type == S3_BC_EV_CMD) {   res->cmds++; }
+    if (ev->type == S3_BC_EV_ERROR) { res->errors++; }
     if (res->first_type == S3_BC_EV_NONE) { res->first_type = ev->type; res->first_value = ev->value; res->first_at_us = now; }
 }
 
@@ -319,7 +331,7 @@ static st_result_t run(s3_bc_t *b, const st_edge_t *e, int n, uint32_t tail_us)
 
     for (int i = 0; i < n; i++) {
         while ((int32_t)(e[i].t - now) > 0) {
-            now += 1000u; if ((int32_t)(now - e[i].t) > 0) now = e[i].t;
+            now += 1000u; if ((int32_t)(now - e[i].t) > 0) { now = e[i].t; }
             s3_bc_poll(b, now, &ev); note(&res, &ev, now);
         }
         s3_bc_edge(b, e[i].t, 0, e[i].lv, &ev); note(&res, &ev, e[i].t);
@@ -341,22 +353,25 @@ int s3_st_bc_speeds(void)
     static const uint32_t starts[2] = { 1000000u, 0xFFFF0000u };    /* normal, and the 32-bit us timer wraps mid-code */
     int ok = 1;
 
-    for (int x = 1; x <= 4; x++)
-        for (int s = 0; s < 3; s++)
-            for (int dir = 0; dir < 2; dir++)
+    for (int x = 1; x <= 4; x++) {
+        for (int s = 0; s < 3; s++) {
+            for (int dir = 0; dir < 2; dir++) {
                 for (int st = 0; st < 2; st++) {
                     make_widths(x, narrow[s], 25 + 5 * (x % 2), 12, widths);      /* wide = 2.5x or 3.0x, 12 % noise */
                     if (dir) { reverse29(widths, rev); edges_from_widths(rev, starts[st], edges); }
-                    else                                edges_from_widths(widths, starts[st], edges);
+                    else { edges_from_widths(widths, starts[st], edges); }
                     s3_bc_init(&bc);
                     st_result_t r = run(&bc, edges, 30, 4000000u);
-                    if (r.cmds != 1 || r.errors != 0 || r.first_type != S3_BC_EV_CMD || r.first_value != 'A' + x - 1) ok = 0;
+                    if (r.cmds != 1 || r.errors != 0 || r.first_type != S3_BC_EV_CMD || r.first_value != 'A' + x - 1) { ok = 0; }
 #if S3_BC_DECODE_ON_29
                     /* FR15: the command is out within 100 ms of the stop bar (glitch window + poll = a few ms) */
-                    if (r.first_at_us - edges[29].t > 100000u) ok = 0;
-                    if ((int32_t)(r.first_at_us - edges[29].t) > 5000) ok = 0;
+                    if (r.first_at_us - edges[29].t > 100000u) { ok = 0; }
+                    if ((int32_t)(r.first_at_us - edges[29].t) > 5000) { ok = 0; }
 #endif
                 }
+            }
+        }
+    }
     return ok;
 }
 
@@ -380,7 +395,7 @@ int s3_st_bc_glitch(void)
         }
         s3_bc_init(&bc);
         st_result_t r = run(&bc, g, n, 3000000u);
-        if (r.cmds != 1 || r.errors != 0 || r.first_value != 'A' + x - 1) ok = 0;
+        if (r.cmds != 1 || r.errors != 0 || r.first_value != 'A' + x - 1) { ok = 0; }
     }
     return ok;
 }
@@ -396,16 +411,16 @@ int s3_st_bc_errors(void)
     edges_from_widths(widths, 1000000u, edges);
     s3_bc_init(&bc);
     r = run(&bc, edges, 16, 3000000u);
-    if (r.cmds != 0 || r.errors != 1 || r.first_value != S3_BC_ERR_TIMEOUT) ok = 0;
+    if (r.cmds != 0 || r.errors != 1 || r.first_value != S3_BC_ERR_TIMEOUT) { ok = 0; }
 
     /* (a2) 2026-11-18: the last bar never ends (28 edges). The start '*' + letter are whole,
        so the letter is still read (partial read), with no error */
     s3_bc_init(&bc);
     r = run(&bc, edges, 29, 3000000u);
 #if S3_BC_PARTIAL
-    if (r.cmds != 1 || r.errors != 0 || !bc.last_partial) ok = 0;
+    if (r.cmds != 1 || r.errors != 0 || !bc.last_partial) { ok = 0; }
 #else
-    if (r.cmds != 0 || r.errors != 1 || r.first_value != S3_BC_ERR_TIMEOUT) ok = 0;
+    if (r.cmds != 0 || r.errors != 1 || r.first_value != S3_BC_ERR_TIMEOUT) { ok = 0; }
 #endif
 
     /* (b) a damaged LETTER (two narrow elements printed wide: 5 wide of 9): error, never a
@@ -416,29 +431,29 @@ int s3_st_bc_errors(void)
     edges_from_widths(widths, 1000000u, edges);
     s3_bc_init(&bc);
     r = run(&bc, edges, 30, 3000000u);
-    if (r.cmds != 0 || r.errors != 1) ok = 0;
+    if (r.cmds != 0 || r.errors != 1) { ok = 0; }
 
     /* (c) one lost edge (the pin level repeats): error 'missed edge' */
     make_widths(2, 25000u, 30, 0, widths);
     edges_from_widths(widths, 1000000u, edges);
-    for (int i = 10; i < 29; i++) edges[i] = edges[i + 1];           /* delete edge 10 */
+    for (int i = 10; i < 29; i++) { edges[i] = edges[i + 1]; }           /* delete edge 10 */
     s3_bc_init(&bc);
     r = run(&bc, edges, 29, 3000000u);
-    if (r.cmds != 0 || r.errors < 1) ok = 0;
+    if (r.cmds != 0 || r.errors < 1) { ok = 0; }
 
     /* (d) a lone black mark (a junction line, a stain): silently ignored, no event at all */
     edges[0].t = 1000000u; edges[0].lv = BLACK;
     edges[1].t = 1060000u; edges[1].lv = WHITE;
     s3_bc_init(&bc);
     r = run(&bc, edges, 2, 3000000u);
-    if (r.cmds != 0 || r.errors != 0) ok = 0;
-    if (s3_bc_busy(&bc)) ok = 0;                                      /* back to waiting */
+    if (r.cmds != 0 || r.errors != 0) { ok = 0; }
+    if (s3_bc_busy(&bc)) { ok = 0; }                                      /* back to waiting */
 
     /* (e) a first edge that is WHITE does not start a read */
     edges[0].t = 1000000u; edges[0].lv = WHITE;
     s3_bc_init(&bc);
     r = run(&bc, edges, 1, 500000u);
-    if (r.cmds != 0 || r.errors != 0 || s3_bc_busy(&bc)) ok = 0;
+    if (r.cmds != 0 || r.errors != 0 || s3_bc_busy(&bc)) { ok = 0; }
     return ok;
 }
 
@@ -453,21 +468,21 @@ int s3_st_bc_cooldown(void)
         /* the same barcode twice, 150 ms apart (inside the 300 ms cooldown): only the first is read */
         make_widths(3, 8000u, 30, 0, widths);
         edges_from_widths(widths, starts[st], edges);
-        for (int i = 0; i < 30; i++) two[i] = edges[i];
+        for (int i = 0; i < 30; i++) { two[i] = edges[i]; }
         edges_from_widths(widths, edges[29].t + 150000u, edges);
-        for (int i = 0; i < 30; i++) two[30 + i] = edges[i];
+        for (int i = 0; i < 30; i++) { two[30 + i] = edges[i]; }
         s3_bc_init(&bc);
         r = run(&bc, two, 60, 2000000u);
-        if (r.cmds != 1) ok = 0;
+        if (r.cmds != 1) { ok = 0; }
 
         /* 600 ms apart (cooldown over): both are read */
         edges_from_widths(widths, starts[st], edges);
-        for (int i = 0; i < 30; i++) two[i] = edges[i];
+        for (int i = 0; i < 30; i++) { two[i] = edges[i]; }
         edges_from_widths(widths, edges[29].t + 600000u, edges);
-        for (int i = 0; i < 30; i++) two[30 + i] = edges[i];
+        for (int i = 0; i < 30; i++) { two[30 + i] = edges[i]; }
         s3_bc_init(&bc);
         r = run(&bc, two, 60, 2000000u);
-        if (r.cmds != 2) ok = 0;
+        if (r.cmds != 2) { ok = 0; }
     }
 
     /* the 32-bit us timer wraps INSIDE the cooldown: the first code ends 100 ms before the wrap, the
@@ -478,12 +493,12 @@ int s3_st_bc_cooldown(void)
         uint32_t span = edges[29].t;
         edges_from_widths(widths, 0xFFFE795Fu - span, edges);
     }
-    for (int i = 0; i < 30; i++) two[i] = edges[i];
+    for (int i = 0; i < 30; i++) { two[i] = edges[i]; }
     edges_from_widths(widths, edges[29].t + 60000u, edges);
-    for (int i = 0; i < 30; i++) two[30 + i] = edges[i];
+    for (int i = 0; i < 30; i++) { two[30 + i] = edges[i]; }
     s3_bc_init(&bc);
     r = run(&bc, two, 60, 2000000u);
-    if (r.cmds != 1) ok = 0;
+    if (r.cmds != 1) { ok = 0; }
     return ok;
 }
 
@@ -503,19 +518,21 @@ static const uint16_t an_kern[AN_HALF + 1] = { 1000, 991, 966, 926, 872, 807, 73
 static uint8_t       an_refl[AN_LEN];
 static s3_bcadc_t    an_adc;
 static const s3_bcadc_cfg_t an_cfg = { S3_BC_ADC_SWING, S3_BC_ADC_SWING_MIN, S3_BC_ADC_SWING_PCT,
-                                       S3_BC_ADC_MIN_BLACK, S3_BC_ADC_ACTIVE, S3_BC_ADC_SETTLE, S3_BC_ADC_NOISE_K };
+                                       S3_BC_ADC_MIN_BLACK, S3_BC_ADC_ACTIVE, S3_BC_ADC_SETTLE, S3_BC_ADC_NOISE_K, 0 };
 
 static int an_read(const char *mid, int backwards)
 {
     int el[S3_BC_ELEMENTS], k = 0, got = 0;
     const char *p3[3] = { PAT[0], mid, PAT[0] };
     for (int c = 0; c < 3; c++) {
-        for (int j = 0; j < 9; j++) el[k++] = (p3[c][j] == '1') ? 15 * AN_RES : 6 * AN_RES;
-        if (c < 2) el[k++] = 6 * AN_RES;
+        for (int j = 0; j < 9; j++) { el[k++] = (p3[c][j] == '1') ? 15 * AN_RES : 6 * AN_RES; }
+        if (c < 2) { el[k++] = 6 * AN_RES; }
     }
-    if (backwards) for (int i = 0; i < 14; i++) { int t = el[i]; el[i] = el[28 - i]; el[28 - i] = t; }
-    for (int i = 0; i < AN_LEN; i++) an_refl[i] = 0;
-    { int x = 60 * AN_RES; for (int i = 0; i < S3_BC_ELEMENTS; i++) { if ((i % 2) == 0) for (int j = x; j < x + el[i]; j++) an_refl[j] = 1; x += el[i]; } }
+    if (backwards) { for (int i = 0; i < 14; i++) { int t = el[i]; el[i] = el[28 - i]; el[28 - i] = t; }
+    }
+    for (int i = 0; i < AN_LEN; i++) { an_refl[i] = 0; }
+    { int x = 60 * AN_RES; for (int i = 0; i < S3_BC_ELEMENTS; i++) { if ((i % 2) == 0) { for (int j = x; j < x + el[i]; j++) { an_refl[j] = 1; } 
+}x += el[i]; } }
 
     s3_bcadc_init(&an_adc);
     s3_bc_init(&bc);
@@ -527,7 +544,7 @@ static int an_read(const char *mid, int backwards)
         for (int j = -AN_HALF; j <= AN_HALF; j++) {
             int w = an_kern[(j < 0) ? -j : j];
             int q = c + j;
-            if ((q >= 0) && (q < AN_LEN)) acc += w * an_refl[q];   /* max 47 x 1000: fits int */
+            if ((q >= 0) && (q < AN_LEN)) { acc += w * an_refl[q]; }   /* max 47 x 1000: fits int */
             ws += w;
         }
         int v = 20 + (500 * acc) / ws + rnd(-8, 8);
@@ -535,12 +552,12 @@ static int an_read(const char *mid, int backwards)
         s3_edge_t e;
         if (s3_bcadc_step(&an_adc, &an_cfg, (int16_t)v, t, enc, &e)) {
             s3_bc_edge(&bc, e.t_us, e.enc, e.level, &ev);
-            if (ev.type == S3_BC_EV_CMD) got = ev.value; else if ((ev.type == S3_BC_EV_ERROR) && !got) got = -1;
+            if (ev.type == S3_BC_EV_CMD) { got = ev.value; } else if ((ev.type == S3_BC_EV_ERROR) && !got) { got = -1; }
         }
         t += 5000;
         bc.now_enc = enc; bc.have_now_enc = true;
         s3_bc_poll(&bc, t, &ev);
-        if (ev.type == S3_BC_EV_CMD) got = ev.value; else if ((ev.type == S3_BC_EV_ERROR) && !got) got = -1;
+        if (ev.type == S3_BC_EV_CMD) { got = ev.value; } else if ((ev.type == S3_BC_EV_ERROR) && !got) { got = -1; }
     }
     return got;
 }
@@ -550,10 +567,10 @@ int s3_st_bc_analog(void)
     int right = 0, wrong = 0;
     for (int i = 0; i < N_ALL39; i++) {
         char ch = ALL39[i].ch;
-        if ((ch < 'A') || (ch > 'Z')) continue;
+        if ((ch < 'A') || (ch > 'Z')) { continue; }
         for (int b = 0; b < 2; b++) {
             int r = an_read(ALL39[i].p, b);
-            if (r == ch) right++; else if (r > 0) wrong++;
+            if (r == ch) { right++; } else if (r > 0) { wrong++; }
 
         }
     }
@@ -593,13 +610,56 @@ int s3_st_junction_left(void)
     static const int barcode[] = { 100, 6, 15, 6, 6, 15, 6, 15, 6, 6, 6, 6, 6, 15, 6, 15, 15, 6, 6, 6, 6, 6, 15, 6, 6, 15, 6, 15, 6, 6, 150 };
     static const int line[]    = { 100, 60, 150 };
     static const int two[]     = { 100, 20, 20, 20, 150 };          /* two marks 20 mm apart: not lone */
-    if (jx_run(cross, 3, true, true, &past) != 1) ok = 0;
-    if ((past < S3_JX_QUIET_AFTER_MM) || (past > S3_JX_QUIET_AFTER_MM + 20)) ok = 0;
-    if (jx_run(barcode, 31, true, true, &past) != 0) ok = 0;
-    if (jx_run(line, 3, true, true, &past) != 0) ok = 0;
-    if (jx_run(two, 5, true, true, &past) != 0) ok = 0;
-    if (jx_run(cross, 3, false, true, &past) != 0) ok = 0;          /* pair not on the line */
-    if (jx_run(cross, 3, true, false, &past) != 0) ok = 0;          /* on a bend */
+    if (jx_run(cross, 3, true, true, &past) != 1) { ok = 0; }
+    if ((past < S3_JX_QUIET_AFTER_MM) || (past > S3_JX_QUIET_AFTER_MM + 20)) { ok = 0; }
+    if (jx_run(barcode, 31, true, true, &past) != 0) { ok = 0; }
+    if (jx_run(line, 3, true, true, &past) != 0) { ok = 0; }
+    if (jx_run(two, 5, true, true, &past) != 0) { ok = 0; }
+    if (jx_run(cross, 3, false, true, &past) != 0) { ok = 0; }          /* pair not on the line */
+    if (jx_run(cross, 3, true, false, &past) != 0) { ok = 0; }          /* on a bend */
+    return ok;
+}
+
+/* ---------------------------------------------------------------------------------
+ * S3-U15 (2026-11-19, 2nd recorded run): junction from "pair bar, then left sensor".
+ * The pair crosses a bar (centre + right black), loses the line, the left sensor meets
+ * the bar ~30 mm later and stays on it (robot searching) -> ONE junction. No left black
+ * after the bar, left black too late (> window), not straight, or barcode busy -> none.
+ * --------------------------------------------------------------------------------- */
+static int jp_run(int left_at_mm, int left_len_mm, bool straight, bool busy)
+{
+    s3_jp_t p; s3_jp_init(&p);
+    int hits = 0;
+    for (int pos01 = 0; pos01 < 2500; pos01 += 4) {          /* 0.1 mm, 250 mm */
+        int mm = pos01 / 10;
+        int16_t c = (mm < 100 || (mm >= 100 && mm < 118)) ? 1000 : 0;   /* line, then the bar, then nothing */
+        int16_t r = (mm >= 100 && mm < 118) ? 1000 : 0;
+        int16_t l = (left_at_mm >= 0 && mm >= left_at_mm && mm < left_at_mm + left_len_mm) ? 1000 : 0;
+        if (mm >= 118) { c = 0; }
+        int32_t enc = (int32_t)((pos01 * 12077) / 10000);
+        if (s3_jp_step(&p, l, c, r, straight, busy, enc)) { hits++; }
+    }
+    return hits;
+}
+
+int s3_st_junction_pair(void)
+{
+    int ok = 1;
+    if (jp_run(130, 80, true, false) != 1) { ok = 0; }            /* the recorded case: long left mark  */
+    if (jp_run(130, 18, true, false) != 1) { ok = 0; }            /* normal crossing                    */
+    if (jp_run(-1, 0, true, false) != 0) { ok = 0; }              /* right-hand corner: left never black */
+    if (jp_run(118 + S3_JP_WINDOW_MM + 15, 18, true, false) != 0) { ok = 0; }   /* too far after the bar */
+    if (jp_run(130, 18, false, false) != 0) { ok = 0; }           /* on a bend                          */
+    if (jp_run(130, 18, true, true) != 0) { ok = 0; }             /* barcode being read                 */
+    {   /* robot lifted / standing on black: all three black, encoder still -> no junction, ever */
+        s3_jp_t p; s3_jp_init(&p); int hits = 0;
+        for (int k = 0; k < 2000; k++) { if (s3_jp_step(&p, 1000, 1000, 1000, true, false, 5000)) { hits++; }
+        }
+        /* pair black first, left black 2 samples later, still not moving */
+        for (int k = 0; k < 200; k++) { if (s3_jp_step(&p, (k % 50) > 2 ? 1000 : 0, (k % 50) ? 1000 : 0, (k % 50) ? 1000 : 0, true, false, 5000)) { hits++; }
+        }
+        if (hits != 0) { ok = 0; }
+    }
     return ok;
 }
 

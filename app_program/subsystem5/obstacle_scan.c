@@ -20,12 +20,44 @@ static const int16_t COARSE_ANG[S5_COARSE_N] = {
     S5_SERVO_LIMIT_MAX };
 
 s5_scan_stats_t g_s5_scan;
+
+/* ---- obstacle scan log ---------------------------------------------------- */
+static s5_olog_t          g_ol, g_ol_work;
+static volatile uint32_t  g_ol_ver;
+static uint32_t           g_ol_next = 1;
+static volatile uint8_t   g_ol_only;           /* next scan is a dashboard test scan (robot still) */
+#define OL_MB()  __asm volatile("dmb" ::: "memory")
+static void ol_bump(void) { OL_MB(); g_ol_ver++; OL_MB(); }
+static void ol_add(int a, uint16_t d)
+{
+    if (g_ol_work.n < S5_OLOG_N) { g_ol_work.a[g_ol_work.n] = (int16_t)a; g_ol_work.d[g_ol_work.n] = d; g_ol_work.n++; }
+}
+UW   s5_olog_ver(void) { return g_ol_ver; }
+BOOL s5_olog_copy(s5_olog_t *out)
+{
+    uint32_t v = g_ol_ver;
+    OL_MB(); *out = g_ol; OL_MB();
+    return (v == g_ol_ver) && (out->id != 0u);
+}
+void s5_olog_plan(int side, int lat_mm, int fwd_mm)
+{
+    g_ol.side = (int8_t)side; g_ol.lat_mm = (int16_t)lat_mm; g_ol.fwd_mm = (int16_t)fwd_mm; ol_bump();
+}
+void s5_olog_result(int code) { if (g_ol.id != 0u && g_ol.result == 0u) { g_ol.result = (uint8_t)code; ol_bump(); } }
 static volatile uint8_t  g_status;
 static volatile uint16_t g_last_dist = S5_DIST_NO_ECHO;
 static int  g_state = ST_INIT, g_attempt, g_latched, g_hit, g_nosensor, g_guard_deg, g_clear;
 static uint8_t g_stage, g_action;
 
 uint8_t  s5_status_byte(void)       { return g_status; }
+int s5_oscan_request(void)
+{
+    if (g_state != ST_MONITOR) { return -1; }                         /* scanning / guarding / fault */
+    g_ol_only = 1;
+    s5_scan_request(S5_REQ_SCAN);
+    return 0;
+}
+
 uint16_t s5_last_distance_mm(void)  { return g_last_dist; }
 
 static void set_status(int state, int stage, int action)
@@ -43,14 +75,14 @@ static volatile int g_manual_deg = -1;                            /* -1 = automa
 static void go(int deg, int settle_ms)
 {
     int cur = g_servo_now, travel = 0;
-    if (deg < S5_SERVO_LIMIT_MIN) deg = S5_SERVO_LIMIT_MIN;       /* hard limits (s5_config.h) */
-    if (deg > S5_SERVO_LIMIT_MAX) deg = S5_SERVO_LIMIT_MAX;
+    if (deg < S5_SERVO_LIMIT_MIN) { deg = S5_SERVO_LIMIT_MIN; }       /* hard limits (s5_config.h) */
+    if (deg > S5_SERVO_LIMIT_MAX) { deg = S5_SERVO_LIMIT_MAX; }
     int step_ms = (S5_SERVO_STEP_DEG * 1000) / S5_SERVO_DEG_PER_S;
-    if (step_ms < 1) step_ms = 1;
+    if (step_ms < 1) { step_ms = 1; }
     while (cur != deg) {
         int d = deg - cur;
-        if (d >  S5_SERVO_STEP_DEG) d =  S5_SERVO_STEP_DEG;
-        if (d < -S5_SERVO_STEP_DEG) d = -S5_SERVO_STEP_DEG;
+        if (d >  S5_SERVO_STEP_DEG) { d =  S5_SERVO_STEP_DEG; }
+        if (d < -S5_SERVO_STEP_DEG) { d = -S5_SERVO_STEP_DEG; }
         cur += d;
         servo_set_deg(cur);
         g_servo_now = cur;
@@ -60,7 +92,7 @@ static void go(int deg, int settle_ms)
     servo_set_deg(deg);
     g_servo_now = deg;
     settle_ms -= travel;
-    if (settle_ms < S5_SERVO_MIN_SETTLE_MS) settle_ms = S5_SERVO_MIN_SETTLE_MS;
+    if (settle_ms < S5_SERVO_MIN_SETTLE_MS) { settle_ms = S5_SERVO_MIN_SETTLE_MS; }
     tk_dly_tsk(settle_ms);
 }
 
@@ -68,8 +100,8 @@ static void go(int deg, int settle_ms)
 void s5_servo_manual(int deg)
 {
     if (deg >= 0) {
-        if (deg < S5_SERVO_LIMIT_MIN) deg = S5_SERVO_LIMIT_MIN;
-        if (deg > S5_SERVO_LIMIT_MAX) deg = S5_SERVO_LIMIT_MAX;
+        if (deg < S5_SERVO_LIMIT_MIN) { deg = S5_SERVO_LIMIT_MIN; }
+        if (deg > S5_SERVO_LIMIT_MAX) { deg = S5_SERVO_LIMIT_MAX; }
     }
     g_manual_deg = (deg < 0) ? -1 : deg;
     s5_scan_request(S5_REQ_SERVO);
@@ -80,7 +112,7 @@ int s5_servo_is_manual(void) { return g_manual_deg >= 0; }
 /* returns 1 if the sensor is now considered faulty */
 static int note_status(us_status_t st)
 {
-    if (st == US_NO_SENSOR) g_nosensor++; else g_nosensor = 0;
+    if (st == US_NO_SENSOR) { g_nosensor++; } else { g_nosensor = 0; }
     return g_nosensor >= S5_NOSENSOR_LIMIT;
 }
 
@@ -107,6 +139,10 @@ static void monitor_tick(void)
     us_status_t st = us_ping(&d);
     if (note_status(st)) { enter_fault(); return; }
     g_last_dist = d;
+    /* 2026-11-22: only report (and latch) while the mission is RUNNING (VC state 2). Before, a box in
+       front of a READY robot latched the detector, and after START it drove into that box unannounced
+       until the path had been clear for a while. */
+    if ((vc_status_byte() & 7u) != 2u) { g_hit = 0; g_latched = 0; g_clear = 0; return; }
     if (d != S5_DIST_NO_ECHO && d < S5_OBSTACLE_TRIGGER_MM) {
         if (++g_hit >= 2 && !g_latched) {              /* 2 in a row rejects a single bad echo */
             g_latched = 1;
@@ -128,11 +164,16 @@ static void monitor_tick(void)
 }
 
 /* ---- BYPASS_GUARD: watch the obstacle while VC drives past it ------------- */
+static volatile uint16_t g_guard_d = S5_DIST_NO_ECHO;
+static volatile uint32_t g_guard_seq;
+uint32_t s5_guard_reading(uint16_t *d) { *d = g_guard_d; return g_guard_seq; }   /* VC: newest side-guard ping */
 static void guard_tick(void)
 {
     uint16_t d;
     us_status_t st = us_ping(&d);
     if (note_status(st)) { enter_fault(); return; }
+    g_guard_d = d; g_guard_seq++;
+    if (g_ol.id != 0u && g_ol.ng < S5_OLOG_G) { g_ol.g[g_ol.ng++] = d; if ((g_ol.ng % 5u) == 0u) { ol_bump(); } }
     if (d != S5_DIST_NO_ECHO && d < S5_GUARD_TOO_CLOSE_MM && !g_latched) {
         g_latched = 1;
         vc_post(VC_EV_MAKE(VC_EV_TOO_CLOSE, d));
@@ -142,13 +183,13 @@ static void guard_tick(void)
 static uint16_t read2(int *fault)
 {
     uint16_t d; us_status_t st = us_ping2(&d);
-    if (note_status(st)) *fault = 1;
+    if (note_status(st)) { *fault = 1; }
     return d;
 }
 static uint16_t read1(int *fault)
 {
     uint16_t d; us_status_t st = us_ping(&d);
-    if (note_status(st)) *fault = 1;
+    if (note_status(st)) { *fault = 1; }
     return d;
 }
 
@@ -164,20 +205,37 @@ static void fine_scan(s5_scan_data_t *sd, int *fault)
         if (a > S5_SERVO_MAX_DEG) { sd->left_clipped = 1; break; }
         go(a, S5_SETTLE_FINE_MS);
         uint16_t d = read1(fault);
+        ol_add(a, d);
         s5_scan_note(sd, a, d);
         s5_reading_t r = { (int16_t)a, d };
-        if (s5_is_obstacle(sd, a, d)) sd->left_edge = r; else { sd->left_next = r; break; }
+        if (s5_is_obstacle(sd, a, d)) { sd->left_edge = r; } else { sd->left_next = r; break; }
     }
     for (int a = a0 - 5; !*fault; a -= 5) {                       /* right */
         if (a < S5_SERVO_MIN_DEG) { sd->right_clipped = 1; break; }
         go(a, a == a0 - 5 ? S5_SETTLE_FIRST_MS : S5_SETTLE_FINE_MS);   /* long hop back across the obstacle */
         uint16_t d = read1(fault);
+        ol_add(a, d);
         s5_scan_note(sd, a, d);
         s5_reading_t r = { (int16_t)a, d };
-        if (s5_is_obstacle(sd, a, d)) sd->right_edge = r; else { sd->right_next = r; break; }
+        if (s5_is_obstacle(sd, a, d)) { sd->right_edge = r; } else { sd->right_next = r; break; }
     }
 }
 
+static void ol_commit(const s5_profile_t *p)
+{
+    g_ol_work.p = *p;
+    /* the bypass this scan would give (the VC sets the same when it really drives it) */
+    if (p->action == S5_ACT_TURN_LEFT || p->action == S5_ACT_TURN_RIGHT) {
+        int left = (p->action == S5_ACT_TURN_LEFT);
+        g_ol_work.side = (int8_t)(left ? 1 : -1);
+        g_ol_work.lat_mm = (int16_t)s5_bypass_lateral_mm(p, left);
+        g_ol_work.fwd_mm = (int16_t)s5_bypass_forward_mm(p);
+    }
+    if (g_ol_only) { g_ol_work.result = 5; g_ol_only = 0; }      /* test scan: nothing will drive it */
+    g_ol_work.id = g_ol_next++;
+    if (g_ol_next == 0u) { g_ol_next = 1u; }
+    OL_MB(); g_ol = g_ol_work; ol_bump();
+}
 static void post_profile(const s5_profile_t *p)
 {
     uint32_t w[2];
@@ -196,12 +254,14 @@ static void do_scan(int is_rescan)
             return;
         }
         g_attempt++;
-    } else g_attempt = 0;
+    } else { g_attempt = 0; }
 
     int fault = 0;
     static s5_scan_data_t sd;                                     /* static: task stack is only 2 KB */
     static s5_profile_t prof;
     s5_scan_init(&sd);
+    {   uint8_t *b = (uint8_t *)&g_ol_work; for (unsigned i = 0; i < sizeof g_ol_work; i++) { b[i] = 0; } }
+    g_ol_work.attempt = (uint8_t)g_attempt;
     uint32_t t0 = now_ms();
 
     set_status(ST_SCANNING, STG_COARSE, 0);
@@ -209,6 +269,7 @@ static void do_scan(int is_rescan)
         go(COARSE_ANG[i], i == 0 ? S5_SETTLE_FIRST_MS : S5_SETTLE_COARSE_MS);
         uint16_t d = read2(&fault);
         sd.coarse[i].angle = COARSE_ANG[i]; sd.coarse[i].dist = d;
+        ol_add(COARSE_ANG[i], d);
         s5_scan_note(&sd, COARSE_ANG[i], d);
     }
     uint32_t coarse_ms = now_ms() - t0;
@@ -224,6 +285,7 @@ static void do_scan(int is_rescan)
         g_s5_scan.coarse_ms = coarse_ms; g_s5_scan.total_ms = coarse_ms; g_s5_scan.action = prof.action;
         g_s5_scan.closest_mm = 0; g_s5_scan.width_mm = 0;
         g_s5_scan.clr_l_mm = 0; g_s5_scan.clr_r_mm = 0; g_s5_scan.count++;
+        ol_commit(&prof);
         post_profile(&prof);
         enter_monitor();
         return;
@@ -246,6 +308,7 @@ static void do_scan(int is_rescan)
     g_s5_scan.action = prof.action; g_s5_scan.closest_mm = prof.closest_mm; g_s5_scan.width_mm = prof.width_mm;
     g_s5_scan.clr_l_mm = prof.clr_l_mm; g_s5_scan.clr_r_mm = prof.clr_r_mm;
     g_s5_scan.count++;
+    ol_commit(&prof);
     post_profile(&prof);
     go(S5_SERVO_CENTRE_DEG, S5_SETTLE_COARSE_MS);
     set_status(ST_MONITOR, 0, prof.action);                       /* latched: no repeat OBSTACLE event */
@@ -256,7 +319,7 @@ EXPORT void s5_scan_task(INT stacd, void *exinf)
     (void)stacd; (void)exinf;
     set_status(ST_INIT, 0, 0);
     uint16_t d;
-    for (int w = 0; (w < 100) && !gpio_irq_is_enabled(); w++) tk_dly_tsk(10);   /* motion_task (core 1) enables IRQ 13 */
+    for (int w = 0; (w < 100) && !gpio_irq_is_enabled(); w++) { tk_dly_tsk(10); }   /* motion_task (core 1) enables IRQ 13 */
 #if S5_SERVO_BOOT_WIGGLE
     /* visible check that the servo follows the code: look left, right, then straight ahead */
     S5_PRINT("[S5] servo check: left, right, centre (%d deg)\n", S5_SERVO_CENTRE_DEG);
@@ -270,7 +333,7 @@ EXPORT void s5_scan_task(INT stacd, void *exinf)
         if (st != US_NO_SENSOR) { g_nosensor = 0; break; }
         g_nosensor++;
     }
-    if (g_nosensor >= S5_NOSENSOR_LIMIT) enter_fault(); else enter_monitor();
+    if (g_nosensor >= S5_NOSENSOR_LIMIT) { enter_fault(); } else { enter_monitor(); }
 
     for (;;) {
         UINT ptn = 0;
@@ -278,8 +341,8 @@ EXPORT void s5_scan_task(INT stacd, void *exinf)
         ER er = tk_wai_flg(flg_scan_req, S5_REQ_ALL, TWF_ORW | TWF_BITCLR, &ptn, tmo);
 
         if (er == E_TMOUT) {
-            if      (g_state == ST_MONITOR) monitor_tick();
-            else if (g_state == ST_GUARD)   guard_tick();
+            if      (g_state == ST_MONITOR) { monitor_tick(); }
+            else if (g_state == ST_GUARD) {   guard_tick(); }
             else if (g_state == ST_FAULT) {                       /* retry every 500 ms */
                 us_status_t st = us_ping(&d);
                 if (st != US_NO_SENSOR) {
@@ -291,8 +354,8 @@ EXPORT void s5_scan_task(INT stacd, void *exinf)
             }
             continue;
         }
-        if (er != E_OK) continue;
-        if (g_state == ST_FAULT) continue;                        /* ignore requests while faulty */
+        if (er != E_OK) { continue; }
+        if (g_state == ST_FAULT) { continue; }                        /* ignore requests while faulty */
 
         if (ptn & S5_REQ_SERVO) {                                 /* dashboard servo test */
             if (g_manual_deg >= 0) {
@@ -302,7 +365,7 @@ EXPORT void s5_scan_task(INT stacd, void *exinf)
                 enter_monitor();                                  /* automatic: straight ahead */
                 S5_PRINT("[S5] servo automatic\n");
             }
-            if ((ptn & ~S5_REQ_SERVO) == 0u) continue;
+            if ((ptn & ~S5_REQ_SERVO) == 0u) { continue; }
         }
         if (ptn & (S5_REQ_SCAN | S5_REQ_RESCAN | S5_REQ_GUARD_R | S5_REQ_GUARD_L)) {
             g_manual_deg = -1;                                    /* the mission needs the servo back */
@@ -316,10 +379,11 @@ EXPORT void s5_scan_task(INT stacd, void *exinf)
         if (ptn & (S5_REQ_GUARD_R | S5_REQ_GUARD_L)) {
             g_guard_deg = (ptn & S5_REQ_GUARD_R) ? S5_GUARD_RIGHT_DEG : S5_GUARD_LEFT_DEG;
             go(g_guard_deg, S5_SETTLE_COARSE_MS);
+            g_ol.guard_deg = (int16_t)g_guard_deg; ol_bump();
             g_latched = 0;
             set_status(ST_GUARD, 0, 0);
         }
-        if      (ptn & S5_REQ_RESCAN) do_scan(1);
-        else if (ptn & S5_REQ_SCAN)   do_scan(0);
+        if      (ptn & S5_REQ_RESCAN) { do_scan(1); }
+        else if (ptn & S5_REQ_SCAN) {   do_scan(0); }
     }
 }

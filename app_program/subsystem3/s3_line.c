@@ -82,7 +82,11 @@ void s3_line_step(s3_line_t *l, const uint16_t raw[3], bool suppress_junction, s
        the centre/right pair. With the line under BOTH of the pair, black under the left
        sensor is a barcode bar or the cross line of a junction, never "the line is to the
        left": do not let it yank the steering left in the middle of a crossing. */
-    if ((suppress_junction || (out->norm[2] > S3_BLACK_THRESHOLD)) && (out->norm[1] > S3_BLACK_THRESHOLD))
+    /* 2026-11-19 (recorded barcode run): before the reader counted as busy, the grey barcode
+       bars (30-50 % dark) under the left sensor pulled the steering left, the robot swerved
+       on every barcode and the sensor crossed the bars at an angle. The left sensor is ~6 cm
+       out; with the centre on the line it can only be seeing a barcode or a cross line. */
+    if ((S3_LEFT_IGNORE_ON_C || suppress_junction || (out->norm[2] > S3_BLACK_THRESHOLD)) && (out->norm[1] > S3_BLACK_THRESHOLD))
         out->norm[S3_BC_SENSOR_IDX] = 0;
     sum = (int32_t)out->norm[0] + out->norm[1] + out->norm[2];
     {
@@ -123,7 +127,12 @@ void s3_line_step(s3_line_t *l, const uint16_t raw[3], bool suppress_junction, s
             out->events |= S3_LINE_EVT_FOUND;
         }
         /* 2. weighted average: left = -100, centre = 0, right = +100 */
-        l->last_pos = (int16_t)((100 * ((int32_t)out->norm[2] - out->norm[0])) / sum);
+        /* 2026-11-19 (recorded run): at a cross line BOTH the centre and the right sensor go
+           black for a moment. The weighted average then reads "line to the right" (+50) and
+           the robot swerved right off the line just after every crossing. While both are
+           black, keep the previous position: on a straight that means straight on. */
+        if (!(S3_HOLD_ON_CROSS && (out->norm[1] > S3_BLACK_THRESHOLD) && (out->norm[2] > S3_BLACK_THRESHOLD)))
+            l->last_pos = (int16_t)((100 * ((int32_t)out->norm[2] - out->norm[0])) / sum);
         if ((out->norm[2] >= S3_SIDE_SEEN) && (out->norm[2] >= out->norm[0])) l->last_side = 1;
         else if (out->norm[0] >= S3_SIDE_SEEN)                               l->last_side = -1;
         else if (out->norm[1] >= S3_SIDE_SEEN)                               l->last_side = 0;   /* centre only */
@@ -214,6 +223,46 @@ bool s3_jx_step(s3_jx_t *j, int16_t left, bool pair_on_line, bool straight, int3
             return true;
         }
         break;
+    }
+    return false;
+}
+
+/* ---- junction: pair bar, then the left sensor (2026-11-19, 2nd recorded run) ------------------
+ * The recorded runs showed the pair (centre + right) crossing the junction bar together and then
+ * losing the line; the robot starts searching, so the left sensor sits on the bar far longer than
+ * a "lone mark" and the lone-mark rule rejects it. This rule only needs: bar under the pair while
+ * going straight, then black under the left sensor within S3_JP_WINDOW_MM of travel.            */
+void s3_jp_init(s3_jp_t *p)
+{
+    p->n = 0; p->armed = false; p->bar_enc = 0; p->bar_start = 0; p->prev_left = 0;
+}
+
+bool s3_jp_step(s3_jp_t *p, int16_t left, int16_t centre, int16_t right, bool straight, bool busy, int32_t enc)
+{
+    const int32_t C = S3_JX_COUNTS_PER_10MM;
+    int32_t d;
+    int16_t prev = p->prev_left;
+    p->prev_left = left;
+    if (busy) { p->armed = false; p->n = 0; return false; }       /* barcode being read */
+    if ((centre > S3_BLACK_THRESHOLD) && (right > S3_BLACK_THRESHOLD)) {
+        if (p->n < 255) p->n++;
+        /* arms ONCE per bar (2026-11-19 dashboard: 296 junctions - with all three black, e.g. the
+           robot lifted, it re-armed and fired every 15 ms). The left sensor must be white then. */
+        if (p->n == S3_JP_BAR_SAMPLES) {
+            p->armed = straight && (left < S3_JX_WHITE);
+            p->bar_start = enc;
+        }
+        if (p->n >= S3_JP_BAR_SAMPLES) p->bar_enc = enc;          /* window counts from the bar's end */
+    } else {
+        p->n = 0;
+    }
+    if (!p->armed) return false;
+    d = enc - p->bar_enc; if (d < 0) d = -d;
+    if (d * 10 > S3_JP_WINDOW_MM * C) { p->armed = false; return false; }
+    if ((left > S3_JX_BLACK) && (prev <= S3_JX_BLACK)) {          /* left sensor MEETS black */
+        p->armed = false;
+        d = enc - p->bar_start; if (d < 0) d = -d;
+        return (d * 10 >= S3_JP_MIN_MM * C);                       /* the robot really drove there */
     }
     return false;
 }

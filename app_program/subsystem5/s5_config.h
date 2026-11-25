@@ -56,8 +56,11 @@
 #define S5_SERVO_STEP_DEG   3     /* size of one small step                                          */
 #define S5_SERVO_MIN_SETTLE_MS 30 /* always wait this long after arriving before a ping              */
 #ifndef S5_SERVO_TRIM_DEG
-#define S5_SERVO_TRIM_DEG   (-10) /* 2026-11-06: centre pointed ~5-15 deg LEFT, so turn 10 deg right.
-                                     Still left -> more negative; now right -> towards 0       */
+#define S5_SERVO_TRIM_DEG   (-20) /* 2026-11-06: centre pointed ~5-15 deg LEFT, so turn 10 deg right.
+                                     Still left -> more negative; now right -> towards 0.
+                                     2026-11-25: with -10 the sensor still looked LEFT at "90"; it looked straight
+                                     at "80" on the dashboard -> -20. Every scan was shifted ~10 deg: the box
+                                     looked further right than it was, left-hand bypasses were planned too short. */
 #endif
 #ifndef S5_SERVO_BOOT_WIGGLE
 #define S5_SERVO_BOOT_WIGGLE 1    /* at start-up: look left, right, centre (shows the servo follows the code) */
@@ -86,8 +89,13 @@
 #define S5_ECHO_RISE_TMO_US 2000  /* ECHO must rise within this after the trigger (measured ~215 us) */
 #define S5_ECHO_WAIT_US     ((S5_MAX_RANGE_MM * 2000) / 343 + 500)   /* ~3.4 ms: longer = beyond range = clear */
 #define S5_MAX_RANGE_MM     500   /* 9-bit packing limit is 511                */
-#define S5_OBSTACLE_TRIGGER_MM 200 /* stop-and-scan trigger. Braking distance
-                                      must keep the robot >= 100 mm away (NFR18) */
+#define S5_OBSTACLE_TRIGGER_MM 250 /* 2026-11-23: 300 -> 250 ("detecting things too far"). stop-and-scan trigger. Braking distance
+                                      must keep the robot >= 100 mm away (NFR18).
+                                      2026-11-22: 200 -> 300. Obstacle scan log: at ~18 cm the wide
+                                      ultrasonic beam saw the 16 cm box at EVERY servo angle (45-135),
+                                      both sides looked blocked -> reverse 10 cm + rescan every time.
+                                      At ~28-30 cm the sweep reaches past the box and the width came
+                                      out 196 mm for 160 mm (safe side) with a sensible plan. */
 #define S5_UNLATCH_MARGIN_MM 100  /* path counts as clear again beyond trigger + this ...      */
 #define S5_UNLATCH_PINGS    3     /* ... for this many pings in a row                          */
 #define S5_COARSE_CLEAR_MM  400   /* nothing nearer than this -> CONTINUE. 2026-11-11: 300 -> 400: after a
@@ -108,13 +116,48 @@
 #define S5_SAFETY_MARGIN_MM 30
 #define S5_OBST_MIN_DEPTH_MM 100  /* ultrasound only sees the front face; depth = width, kept in */
 #define S5_OBST_MAX_DEPTH_MM 150  /* MIN..MAX (2026-11-11: an over-wide reading drove ~60 cm past the box) */
+#define S5_EDGE_COMP_MM      80   /* 2026-11-25 (S5-M07, 8 runs): the 20 deg beam inset made a ~30 cm box read
+                                     17-30 cm wide. When BOTH edges were found (no clip) the bypass used that
+                                     width: 241 mm sideways and 150 mm depth -> the robot clipped the box
+                                     (mostly on left-hand bypasses). For PLANNING the bypass, each edge is
+                                     moved this much back out (sideways step and depth); the dashboard
+                                     still shows the inset width.                                      */
+#define S5_BYPASS_LAT_MIN_MM 250  /* 2026-11-25: never step sideways less than this round a detected obstacle
+                                     (a scan once put a centred ~30 cm box at -107..-137 mm -> 128 mm step) */
+#define S5_OBST_CLIP_DEPTH_MM 300 /* 2026-11-25 (S5-M07 video): when the sweep could not find a side edge (clipped)
+                                     the width - and so the depth - is unknown. A ~30 x 25 cm box got 150 mm
+                                     of depth, the robot turned back in beside it and pushed it. Assume this
+                                     much depth instead. MEASURE: depth of the demo obstacle + 50 mm */
 #define S5_REVERSE_MM       100
-#define S5_BYPASS_EXTRA_MM  20    /* extra side clearance on the bypass (2026-11-11: "too close during bypass") */
-#define S5_BYPASS_LAT_MAX_MM 230  /* never step further sideways than this (a bad width must not leave the track) */
+#define S5_BYPASS_EXTRA_MM  50    /* extra side clearance on the bypass (2026-11-11: "too close during bypass").
+                                     2026-11-22: 20 -> 50, test bypass "barely scraping by": the turns and
+                                     moves are not exact, so leave more room */
+#define S5_CLIP_CLEAR_MM    250   /* 2026-11-23: a side where the sweep hit the servo limit while still on the box
+                                     (wide beam, close box) counts as "not seen blocked" with this much room,
+                                     and the bypass on that side uses the full S5_BYPASS_LAT_MAX_MM. Before,
+                                     both sides clipped = "blocked" -> reverse + rescan, which looped. */
+#define S5_LOOP_N            3    /* this many obstacle stops ...                                      */
+#define S5_LOOP_MS       20000    /* ... within this time, none ending in a finished bypass = a loop -> PAUSED */
+#define S5_CLEAR_RESUME_MS 1000   /* PAUSED because of an obstacle: path ahead clear this long -> carry on */
+#define S5_BYPASS_LAT_MAX_MM 310  /* never step further sideways than this (a bad width must not leave the track).
+                                     2026-11-22: 230 -> 260 to make room for the extra clearance.
+                                     2026-11-25: 260 -> 310, a ~30 cm wide box left only ~35 mm beside the robot
+                                     (half box 150 + half robot 75 = 225 mm). MEASURE: half the demo obstacle
+                                     width + 75 + 80 mm */
 #define S5_SIDE_BLOCKED_MM  60    /* a side counts as BLOCKED only below this clearance; otherwise the robot
                                      goes round on the more open side instead of reversing (2026-11-11:
                                      beam-widened readings made both sides look "too narrow" -> reverse loop) */
 #define S5_GUARD_TOO_CLOSE_MM 70  /* side guard while passing the box: pause only if nearer than this */
+/* 2026-11-25: drive past the obstacle until it is really behind the robot (obstacle size unknown).
+ * While driving forward beside it, every side-guard echo nearer than S5_PASS_SEE_MM marks "still
+ * beside the box". When the planned forward move ends, the robot keeps going until its TAIL is
+ * S5_SAFETY_MARGIN_MM past the last spot the guard saw. The guard looks 45 deg forward, so that spot
+ * is d x 0.71 ahead of where the sensor was. A missing echo proves nothing (a smooth side at 45 deg
+ * reflects the sound away), so this can only make the forward leg LONGER, never shorter.          */
+#define S5_PASS_SEE_MM      400   /* guard echo nearer than this = the obstacle (or part of it)       */
+#define S5_PASS_MAX_MM      900   /* never drive forward beside an obstacle further than this in total */
+#define S5_PASS_MIN_EXTRA_MM 20   /* extend the forward leg only if at least this much is still needed */
+#define S5_GUARD_FWD_PCT     71   /* guard looks 45 deg forward: echo spot is d x cos 45 (71 %) ahead  */
 
 /* ---- Vehicle Controller --------------------------------------------------- */
 #define S5_VC_TICK_MS       10
@@ -125,6 +168,13 @@
 #define S5_CRUISE_DEGRADED_MM_S 80 /* after IMU_LOST (Tribunal: degrade, not E-stop) */
 #define S5_CRUISE_MIN_MM_S  40    /* limits for the speed set over MQTT */
 #define S5_CRUISE_MAX_MM_S  250
+#ifndef S5_BC_TUNE
+#define S5_BC_TUNE          1     /* 2026-11-20: short rising tune when a barcode is read completely */
+#endif
+#ifndef S5_BC_SLOW_MM_S
+#define S5_BC_SLOW_MM_S     60    /* 2026-11-19: line speed while a barcode is being read (more samples per
+                                     thin bar; widths are measured with the encoders). 0 = off */
+#endif
 #define S5_CREEP_MM_S       100
 #define S5_LINE_TOL_MM      40    /* line is accepted only within +/- this of the expected crossing */
 #define S5_LINE_LOST_TMO_MS 3000  /* system statechart                          */

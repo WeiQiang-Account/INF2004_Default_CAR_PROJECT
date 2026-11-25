@@ -26,6 +26,9 @@
 #define S1_T_CMD	"se14/robot/cmd"
 #define S1_T_STATUS	"se14/robot/status"
 #define S1_T_BCRAW	"se14/robot/bcraw"	/* barcode test: raw barcode-sensor samples */
+#define S1_T_BCSCAN	"se14/robot/bcscan"	/* scan log: every finished barcode read + its samples */
+#define S1_T_HSCAN	"se14/robot/hscan"	/* hump trace: header + 20 ms samples (2026-11-25) */
+#define S1_T_OSCAN	"se14/robot/oscan"	/* obstacle scan log: readings, profile, bypass plan, guard */
 #define S1_TICK_MS	200u
 #define S1_HB_TICKS	5u		/* heartbeat every 1 s */
 #define S1_EVENTS_PER_TICK 2u
@@ -169,19 +172,74 @@ static void tick(void *arg)
 				first = raw_from - m;
 				if (m > 0u) {
 					n = s1_json_bcraw3(buf, (u16_t)sizeof(buf), now.t_ms, first, raw, rc, rr, m);
-					(void)pub(S1_T_BCRAW, buf, n, 0);
+					if (pub(S1_T_BCRAW, buf, n, 0) != ERR_OK) { raw_from = first; }	/* send again next tick */
 				}
 			} else {
 				m = s1_bcraw_get(&raw_from, raw, (uint16_t)sizeof(raw));
 				first = raw_from - m;
 				if (m > 0u) {
 					n = s1_json_bcraw(buf, (u16_t)sizeof(buf), now.t_ms, first, raw, m);
-					(void)pub(S1_T_BCRAW, buf, n, 0);
+					if (pub(S1_T_BCRAW, buf, n, 0) != ERR_OK) { raw_from = first; }
 				}
 			}
 			s_raw_was_on = true;
 		} else {
 			s_raw_was_on = false;
+		}
+
+		{	/* scan log: header, then up to 2 chunks of 256 samples per tick; a failed publish is retried */
+			static uint32_t sc_id, sc_done;
+			static uint16_t sc_off;
+			static bool	sc_head;
+			uint32_t cur = s1_scan_id();
+			uint16_t m;
+			if ((cur != 0u) && (cur != sc_id) && (cur != sc_done)) { sc_id = cur; sc_off = 0u; sc_head = false; }
+			for (k = 0; (k < 3u) && (sc_id != 0u); k++) {
+				if (!sc_head) {
+					n = s1_scan_head_json(sc_id, now.t_ms, buf, (u16_t)sizeof(buf));
+					if (n == 0u) { sc_id = 0u; break; }		/* replaced by a newer read */
+					if (pub(S1_T_BCSCAN, buf, n, 0) != ERR_OK) { break; }
+					sc_head = true;
+				} else {
+					n = s1_scan_chunk_json(sc_id, sc_off, buf, (u16_t)sizeof(buf), &m);
+					if (n == 0u) { sc_id = 0u; break; }
+					if (m == 0u) { sc_done = sc_id; sc_id = 0u; break; }
+					if (pub(S1_T_BCSCAN, buf, n, 0) != ERR_OK) { break; }
+					sc_off = (uint16_t)(sc_off + m);
+				}
+			}
+		}
+
+		{	/* hump trace: header, then up to 2 chunks of 25 samples per tick (same scheme as the scan log) */
+			static uint32_t ht_id, ht_done;
+			static uint16_t ht_off;
+			static bool	ht_head;
+			uint32_t cur = s1_htrace_id();
+			uint16_t m;
+			if ((cur != 0u) && (cur != ht_id) && (cur != ht_done)) { ht_id = cur; ht_off = 0u; ht_head = false; }
+			for (k = 0; (k < 3u) && (ht_id != 0u); k++) {
+				if (!ht_head) {
+					n = s1_htrace_head_json(ht_id, now.t_ms, buf, (u16_t)sizeof(buf));
+					if (n == 0u) { ht_id = 0u; break; }
+					if (pub(S1_T_HSCAN, buf, n, 0) != ERR_OK) { break; }
+					ht_head = true;
+				} else {
+					n = s1_htrace_chunk_json(ht_id, ht_off, buf, (u16_t)sizeof(buf), &m);
+					if (n == 0u) { ht_id = 0u; break; }
+					if (m == 0u) { ht_done = ht_id; ht_id = 0u; break; }
+					if (pub(S1_T_HSCAN, buf, n, 0) != ERR_OK) { break; }
+					ht_off = (uint16_t)(ht_off + m);
+				}
+			}
+		}
+
+		{	/* obstacle scan log: re-sent whenever it changed (at most once per tick) */
+			static uint32_t os_sent;
+			uint32_t v = s1_oscan_ver();
+			if ((v != 0u) && (v != os_sent)) {
+				n = s1_oscan_json(now.t_ms, buf, (u16_t)sizeof(buf));
+				if ((n > 0u) && (pub(S1_T_OSCAN, buf, n, 0) == ERR_OK)) { os_sent = v; }
+			}
 		}
 
 		for (k = 0; k < S1_EVENTS_PER_TICK; k++) {

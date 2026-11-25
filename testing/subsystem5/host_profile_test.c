@@ -76,6 +76,22 @@ int main(void)
     run("too close (80mm)", 80, -40, 40, &p);           CHECK(p.action == S5_ACT_REVERSE_RETRY);
     run("wide wall", 150, -400, 400, &p);               CHECK(p.action != S5_ACT_CONTINUE);   /* 2026-11-11: reverse, or go round the more open side - never drive into it */
     run("wall at 250 (ok range)", 250, -600, 600, &p);   CHECK(p.action != S5_ACT_CONTINUE);
+    /* 2026-11-23: a box that fills the whole sweep (wide beam, close) -> go round with the full
+       sideways step, not reverse + rescan (that looped on the track) */
+    {   /* the real 18 cm scan (22 Nov log): 178-199 mm at EVERY angle 45..135 */
+        s5_scan_data_t sd; s5_scan_init(&sd);
+        static const uint16_t d[19] = {187,191,191,191,187,187,191,186,178,186,186,186,186,185,190,191,195,199,187};
+        for (int i = 0; i < 19; i++) s5_scan_note(&sd, 45 + 5 * i, d[i]);
+        sd.have_fine = 1; sd.left_edge = (s5_reading_t){135, 187}; sd.right_edge = (s5_reading_t){45, 187};
+        sd.left_clipped = 1; sd.right_clipped = 1;
+        s5_make_profile(&sd, &p); p.action = s5_plan_action(&p, 0);
+        printf("box fills the sweep    closest=%u width=%u clrL=%u clrR=%u action=%d\n", p.closest_mm, p.width_mm, p.clr_l_mm, p.clr_r_mm, (int)p.action);
+    }
+    CHECK(p.lclip && p.rclip);
+    CHECK(p.action == S5_ACT_TURN_LEFT || p.action == S5_ACT_TURN_RIGHT);
+    CHECK(s5_bypass_lateral_mm(&p, p.action == S5_ACT_TURN_LEFT) == S5_BYPASS_LAT_MAX_MM);
+    { s5_profile_t c = p; c.action = S5_ACT_TURN_LEFT; uint32_t cw[2]; s5_profile_pack(&c, cw, 10);
+      s5_profile_t cu; s5_profile_unpack(cw, &cu); CHECK(cu.lclip == c.lclip && cu.rclip == c.rclip); }
 
     p.action = S5_ACT_TURN_RIGHT; p.closest_mm = 187; p.width_mm = 95; p.clr_l_mm = 211; p.clr_r_mm = 340; p.xl_mm = -37; p.found = 1;
     uint32_t w[2]; s5_profile_pack(&p, w, 10);

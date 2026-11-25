@@ -57,6 +57,13 @@ UINT	s4_estop_cg(void);		/* |a| on that sample, 0.01 g                 */
 UINT	s4_estop_tilt(void);		/* tilt on that sample, deg                   */
 BOOL	s4_watchdog_reset_seen(void);	/* the last reset was the watchdog (NFR20)    */
 UW	s4_sample_count(void);
+/* hump trace for the dashboard (task_imu_terrain.c): snapshot of 20 ms samples, 7 bytes each */
+#define S4_HTRACE_MAX	400u		/* 8 s */
+#define S4_HTRACE_BYTES	9u		/* per sample, see task_imu_terrain.c */
+void	s4_htrace_request(void);	/* snapshot of the last 8 s, taken at the next sample */
+UW	s4_htrace_id(void);		/* changes with every new snapshot (0 = none yet) */
+INT	s4_htrace_head(UW id, UINT *kind, UINT *peak, UINT *max, UINT *humps, INT *side);	/* samples, 0 = stale */
+INT	s4_htrace_samples(UW id, INT off, UB *out, INT max);			/* -1 = stale, 0 = end */
 
 /* ---- Private to subsystem 4 ---- */
 typedef struct {			/* one calibrated sample, shared Safety -> Terrain */

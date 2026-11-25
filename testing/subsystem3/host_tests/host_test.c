@@ -22,6 +22,7 @@ int main(void)
 	check("S3-U09", s3_st_bc_cooldown(),   "same barcode not read twice");
 	check("S3-U13", s3_st_bc_analog(),     "blurred analog barcode (9 mm spot, 6 mm bars, 50 % dark) -> A-Z both ways, no wrong letter");
 	check("S3-U14", s3_st_junction_left(), "junction from the left sensor: cross line once (+ mm past), not a barcode / the line / off the line / on a bend");
+	check("S3-U15", s3_st_junction_pair(), "junction: pair crosses a bar, then the left sensor (T-junction / pair loses the line)");
 	printf("%d failed\n", fails);
 	return fails;
 }

@@ -56,6 +56,13 @@ typedef struct {
 } s5_scan_stats_t;
 IMPORT s5_scan_stats_t g_s5_scan;
 
+/* obstacle scan log (2026-11-22): changes every time something is added */
+IMPORT UW   s5_olog_ver(void);
+IMPORT BOOL s5_olog_copy(s5_olog_t *out);	/* consistent copy; FALSE if it changed meanwhile */
+IMPORT void s5_olog_plan(int side, int lat_mm, int fwd_mm);	/* VC: bypass chosen */
+IMPORT void s5_olog_result(int code);		/* VC: how the bypass ended */
+IMPORT int  s5_oscan_request(void);		/* dashboard: one scan, robot still. 0 = started, -1 = busy */
+
 #define S5_PRINT(fmt, ...)	tm_printf((UB*)(fmt), ##__VA_ARGS__)
 
 #endif /* SUBSYSTEM5_H */

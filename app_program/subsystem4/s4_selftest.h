@@ -10,4 +10,6 @@ bool s4_st_pitch(void);         /* S4-U04 */
 bool s4_st_hump(void);          /* S4-U05 */
 bool s4_st_hump_reject(void);   /* S4-U06 */
 bool s4_st_class(void);         /* S4-U07 */
+bool s4_st_side(void);
+bool s4_st_lift(void);          /* S4-U12 */          /* S4-U11 (U08-U10 are the on-target task checks) */
 #endif
