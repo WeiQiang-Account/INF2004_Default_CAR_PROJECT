@@ -39,3 +39,8 @@ Newest at the bottom. Never delete a row.
 | Date | Subsystem | Test ID / demo | Commit | Student ID | Link | Notes |
 |---|---|---|---|---|---|---|
 | YYYY-MM-DD | S1 | S1-U03 | `abc1234` | | <https://youtu.be/...> | LED blinks at 2 Hz |
+| 2026-11-11 | S2 | S2-M07 (left wheel) | n/a (Temp_Test copy) | 2501989 | <https://youtu.be/_b09BWzdRTc> | left wheel held while driving: stall FAULT, both wheels stop |
+| 2026-11-11 | S2 | S2-M07 (right wheel) | n/a (Temp_Test copy) | 2501989 | <https://youtu.be/ZJQ5TYx_lHk> | same with the right wheel |
+| 2026-11-25 | S1 | S1-I05 | n/a (Temp_Test copy) | 2502287 | <https://youtube.com/shorts/XpFfpW-NnXc> | hotspot off ~8 s, robot reconnects by itself |
+| 2026-11-25 | S5 | S5-M07 (run 1, FAIL) | n/a (Temp_Test copy) | 2401151 | <https://youtube.com/shorts/EbZTJiIuOdQ> | before the fixes: turns back in beside the box and pushes it |
+| 2026-11-25 | S5 | S5-M07 (PASS, left) | n/a (Temp_Test copy) | 2401151 | <https://www.youtube.com/shorts/3qpFHz1OqmM> | after the fixes: clears the box and rejoins the line |

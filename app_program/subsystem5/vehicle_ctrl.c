@@ -480,7 +480,15 @@ static void on_event(const uint32_t w[2])
         break;
     case VC_EV_LINE_LOST:  if (vc.nav == NAV_LINE && !vc.lost_since) { vc.lost_since = now_ms(); } break;
     case VC_EV_LINE_FOUND: if (s5_hook_line_lost() < 0) { vc.lost_since = 0; } break;   /* polled path decides (needs a steady line) */
-    case VC_EV_OBSTACLE:   if (vc.nav == NAV_LINE) { oa_begin(); } break;
+    case VC_EV_OBSTACLE:
+        if (vc.nav == NAV_LINE) {
+            oa_begin();
+        } else if (vc.nav != NAV_OBSTACLE) {         /* S5 sends it again while the box is still there */
+            S5_PRINT("[VC] obstacle at %u mm while nav=%d: not line following yet, waiting\n", (unsigned)arg, (int)vc.nav);
+        } else {
+            /* already handling it */
+        }
+        break;
     case VC_EV_PROFILE:    on_profile(w); break;
     case VC_EV_TOO_CLOSE:  if (vc.nav == NAV_OBSTACLE && vc.step == B4_FWD) { pause_mission("too close during bypass"); } break;
     case VC_EV_NO_PATH:    if (vc.nav == NAV_OBSTACLE) { vc.step = OA_IDLE; pause_obstacle("no clear path after rescans"); } break;

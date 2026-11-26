@@ -98,6 +98,7 @@
                                       out 196 mm for 160 mm (safe side) with a sensible plan. */
 #define S5_UNLATCH_MARGIN_MM 100  /* path counts as clear again beyond trigger + this ...      */
 #define S5_UNLATCH_PINGS    3     /* ... for this many pings in a row                          */
+#define S5_REPORT_AGAIN_PINGS 5  /* 2026-11-26: obstacle still ahead after this many pings with no scan: report again */
 #define S5_COARSE_CLEAR_MM  400   /* nothing nearer than this -> CONTINUE. 2026-11-11: 300 -> 400: after a
                                      reverse the box was "gone", the robot drove on, stopped, reversed ... */
 #define S5_TOO_CLOSE_MM     100   /* bypass guard / reverse threshold          */

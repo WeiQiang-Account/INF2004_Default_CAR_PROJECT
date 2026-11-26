@@ -60,7 +60,7 @@ Test IDs never change and are never reused, even if a test is dropped.
 A manual test (an LED, a motor, a sensor reacting) is best shown with a short
 video. Record 15–60 s showing the test ID and the hardware, share it as an
 **unlisted YouTube** link (the only way videos are shared), list it in
-**`videos/README.md`**, and put the link in the *Log / evidence* column of
+**`videos/README.md`** (summary also in `testing/VIDEOS.md`), and put the link in the *Log / evidence* column of
 the test's result row. `videos/README.md` explains how.
 
 ## Rules

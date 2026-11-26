@@ -19,6 +19,7 @@
 
 LOCAL s4_pitch_t	pitch;
 LOCAL s4_hump_t		hump;
+LOCAL UINT		hold;			/* samples left without new humps (turn / speed change), 2026-11-26 */
 LOCAL s4_side_t		side;			/* one-side hump (one wheel lifted), 2026-11-25 */
 /* one hump = one "episode": START when either rule starts, DONE when both are back on the flat;
    the reported height is the higher of the two (a one-side hump also tips the nose a little). */
@@ -160,6 +161,7 @@ EXPORT void imu_terrain_task(INT stacd, void *exinf)
 			float dv = spd - spd_prev;		/* speed change over this 20 ms */
 			float p, lin;
 			uint8_t ev, sev;
+			float ds_h;
 			s4_mclass_t c;
 			l0 = l;
 			r0 = r;
@@ -192,8 +194,19 @@ EXPORT void imu_terrain_task(INT stacd, void *exinf)
 			lin = mpu_has_gyro() ? (s4_fwd_accel_g(&sh.s) - s4_sinf(p * S4_DEG2RAD))   /* remove gravity along the slope */
 					     : acc_g;
 			c = s4_class_step(&mclass, yaw, spd, lin);
-			ev  = s4_hump_step(&hump, p, ds, S4_PERIOD_MS);		/* both wheels: pitch probe */
-			sev = s4_side_step(&side, &sh.s, ds);			/* one wheel: sideways lean */
+			{	/* 2026-11-26: turning / speeding up / braking is not a hump: hold off new humps */
+				float ay = (yaw < 0.0f) ? -yaw : yaw;
+				if ((ay > S4_TURN_DPS) || (c == S4_TURNING) || (c == S4_ACCELERATING)) {
+					hold = S4_HUMP_HOLD_SAMPLES;
+				} else if (hold > 0u) {
+					hold--;
+				} else {
+					/* steady: humps may start */
+				}
+			}
+			ds_h = ((hold > 0u) && (hump.state == S4_FLAT) && (side.state == 0u)) ? 0.0f : ds;	/* no start while held */
+			ev  = s4_hump_step(&hump, p, ds_h, S4_PERIOD_MS);	/* both wheels: pitch probe */
+			sev = s4_side_step(&side, &sh.s, ds_h);			/* one wheel: sideways lean */
 			ht_record(p, ds, &hump, &side);
 			if (((ev == S4_HUMP_EV_START) || (sev == S4_HUMP_EV_START)) && !ep.active) {
 				ep.active = 1u; ep.got = 0u; ep.peak = 0.0f; ep.side = 0;

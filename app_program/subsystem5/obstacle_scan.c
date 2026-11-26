@@ -144,10 +144,23 @@ static void monitor_tick(void)
        until the path had been clear for a while. */
     if ((vc_status_byte() & 7u) != 2u) { g_hit = 0; g_latched = 0; g_clear = 0; return; }
     if (d != S5_DIST_NO_ECHO && d < S5_OBSTACLE_TRIGGER_MM) {
-        if (++g_hit >= 2 && !g_latched) {              /* 2 in a row rejects a single bad echo */
+        if (g_hit < S5_REPORT_AGAIN_PINGS) { g_hit++; }
+        if ((g_hit >= 2) && !g_latched) {              /* 2 in a row rejects a single bad echo */
             g_latched = 1;
+            g_hit = 2;
             vc_post(VC_EV_MAKE(VC_EV_OBSTACLE, d));
             S5_PRINT("[S5] obstacle at %u mm\n", d);
+        } else if (g_latched && (g_hit >= S5_REPORT_AGAIN_PINGS)) {
+            /* 2026-11-26: "obstacle not detected on the second round". The VC only acts on the
+               report while it is line following; one that arrived during a barcode turn or a
+               line search was dropped, and with the latch set it was never sent again, so the
+               robot drove into the box. While the box is still in front and the mission is
+               still running, report it again every few pings until the VC takes it.       */
+            g_hit = 2;
+            vc_post(VC_EV_MAKE(VC_EV_OBSTACLE, d));
+            S5_PRINT("[S5] obstacle still at %u mm, reported again\n", d);
+        } else {
+            /* waiting for the second ping, or for the VC to start the scan */
         }
     } else {
         g_hit = 0;

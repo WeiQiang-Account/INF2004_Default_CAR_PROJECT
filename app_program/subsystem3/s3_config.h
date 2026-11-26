@@ -146,6 +146,8 @@
 #ifndef S3_HOLD_ON_CROSS
 #define S3_HOLD_ON_CROSS      1   /* centre AND right black = a cross line: hold the steering, do not swerve right */
 #endif
+#define S3_JX_BC_EDGES_MAX    4   /* 2026-11-26: lone mark + more barcode-reader edges than this nearby = barcode */
+#define S3_JX_BC_WINDOW_MM   80   /* "nearby": from (mm past the mark + this) back to now                      */
 #define S3_JX_MAX_MM         45   /* ... at most (longer = the track line itself)                    */
 #define S3_JX_QUIET_BEFORE_MM 25  /* white before it (barcode gaps are shorter)                      */
 #define S3_JX_QUIET_AFTER_MM  35  /* white after it, then the junction is reported                    */

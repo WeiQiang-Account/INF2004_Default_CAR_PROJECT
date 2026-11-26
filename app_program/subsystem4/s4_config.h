@@ -134,6 +134,9 @@
 #define S4_SIDE_BASE_K      0.02f  /* baseline follows the flat-ground lean, ~1 s           */
 #define S4_SIDE_PEAK_N       16    /* peak = mean of 16 samples (320 ms, ~20 mm at 60 mm/s). 2nd log:
                                       single bumps of +5..10 mm while on the 10 mm ramp     */
+#define S4_HUMP_HOLD_SAMPLES 25   /* 2026-11-26: no NEW hump for 0.5 s after turning or speeding up / braking:
+                                      the obstacle bypass (pivot turns, start/stop) gave 4 false humps of
+                                      4-18 mm (turns lean the robot sideways, braking tips the nose) */
 #define S4_MIN_DS_MM        0.2f   /* "moving" for a hump start: >= 10 mm/s (lifting the robot by hand is no hump) */
 
 /* ---- Motion class (FR18, FR19) ------------------------------------------- */

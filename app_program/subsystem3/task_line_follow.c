@@ -170,6 +170,24 @@ LOCAL UW		jx_straight_at = 0x80000000u;
 LOCAL UB		old3;
 LOCAL UW		junc_at = 0x80000000u;	/* jx_tick of the last junction report (one report per crossing) */
 LOCAL UW		pair_seen_at = 0x80000000u;	/* jx_tick when the centre/right pair last saw the line */			/* the old "all 3 black" rule fired (recorded run only) */
+/* 2026-11-26: positions of the last barcode-reader edges. A real cross line gives the reader 2 edges;
+   a barcode gives up to 30. A lone-mark junction is rejected if the reader saw more than
+   S3_JX_BC_EDGES_MAX edges around it (after a re-calibration on the darker barcode, only one wide
+   bar crossed the junction rule's 65 % threshold, so a barcode looked like a lone cross line). */
+#define BC_EDGE_HIST	16u				/* power of 2 */
+LOCAL int32_t		bc_edge_enc[BC_EDGE_HIST];
+LOCAL INT bc_edges_near(int32_t enc_now, int32_t window)
+{
+	INT n = 0;
+	UW k, total = bc_edges;
+	UW m = (total < BC_EDGE_HIST) ? total : BC_EDGE_HIST;
+	for (k = 1u; k <= m; k++) {
+		int32_t d = enc_now - bc_edge_enc[(total - k) & (BC_EDGE_HIST - 1u)];
+		if (d < 0) { d = -d; }
+		if (d <= window) { n++; }
+	}
+	return n;
+}
 LOCAL void bc_adc_step(const s3_bcadc_cfg_t *cfg, int16_t v, uint32_t t_us, int32_t enc)
 {
 	/* adaptive peak/valley follower; each edge is placed halfway between its peak and low,
@@ -177,6 +195,7 @@ LOCAL void bc_adc_step(const s3_bcadc_cfg_t *cfg, int16_t v, uint32_t t_us, int3
 	s3_edge_t e;
 	if (bc_on_line) { bc_lvl = 0; return; }		/* the track line, not a barcode */
 	if (s3_bcadc_step(&bc_adc, cfg, v, t_us, enc, &e)) {
+		bc_edge_enc[bc_edges & (BC_EDGE_HIST - 1u)] = e.enc;	/* where it was (junction check) */
 		bc_edges++;
 		bc_edge_tick = jx_tick;
 		bc_push(&e);
@@ -396,10 +415,16 @@ EXPORT void line_follow_task(INT stacd, void *exinf)
 					       straight && !out.lost, (l + r) / 2, &past)
 				    && ((UW)(jx_tick - junc_at) >= 100u)) {	/* 2026-11-19 run 3: the lone-mark rule reported
 									   the same crossing again 85 ms after the pair rule */
-					junc_at = jx_tick;
-					out.events |= S3_LINE_EVT_JUNCTION;
-					junc_past = (past > 255) ? 255 : ((past < 0) ? 0 : past);
-					s3_jp_init(&jp);
+					int32_t win = (((int32_t)past + S3_JX_BC_WINDOW_MM) * S3_JX_COUNTS_PER_10MM) / 10;
+					INT near = bc_edges_near((l + r) / 2, win);
+					if (near > S3_JX_BC_EDGES_MAX) {
+						S3_PRINT("[S3] lone mark with %d barcode edges around it: a barcode, not a junction\n", (INT)near);
+					} else {
+						junc_at = jx_tick;
+						out.events |= S3_LINE_EVT_JUNCTION;
+						junc_past = (past > 255) ? 255 : ((past < 0) ? 0 : past);
+						s3_jp_init(&jp);
+					}
 				}
 #if S3_JP_ENABLE
 				/* raw norms: s3_line_step may zero the left one while centre + right are black */
