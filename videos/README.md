@@ -44,3 +44,4 @@ Newest at the bottom. Never delete a row.
 | 2026-11-25 | S1 | S1-I05 | n/a (Temp_Test copy) | 2502287 | <https://youtube.com/shorts/XpFfpW-NnXc> | hotspot off ~8 s, robot reconnects by itself |
 | 2026-11-25 | S5 | S5-M07 (run 1, FAIL) | n/a (Temp_Test copy) | 2401151 | <https://youtube.com/shorts/EbZTJiIuOdQ> | before the fixes: turns back in beside the box and pushes it |
 | 2026-11-25 | S5 | S5-M07 (PASS, left) | n/a (Temp_Test copy) | 2401151 | <https://www.youtube.com/shorts/3qpFHz1OqmM> | after the fixes: clears the box and rejoins the line |
+| 2026-11-26 | S5 / S3 | S5-M04, S3-M01 (partial) | `d5ac000` | 2501989 | <https://youtu.be/u2grDmzRvJM> | track run: stop before the box, scan, bypass, line re-acquired |
